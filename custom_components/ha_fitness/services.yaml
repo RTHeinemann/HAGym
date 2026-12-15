@@ -170,6 +170,13 @@ add_exercise:
           max: 10000
           step: 1
           mode: box
+    doppel_zaehlen:
+      name: Doppel Zaehlen
+      description: "Two-sided exercise flag: the entered weight is per hand/side and counts twice toward total volume (e.g. dumbbell curls)."
+      required: false
+      default: false
+      selector:
+        boolean:
 
 update_exercise:
   name: Update Exercise
@@ -241,6 +248,12 @@ update_exercise:
           max: 10000
           step: 1
           mode: box
+    doppel_zaehlen:
+      name: Doppel Zaehlen
+      description: "Optional new two-sided flag: entered weight counts twice toward total volume when true."
+      required: false
+      selector:
+        boolean:
 
 disable_exercise:
   name: Disable Exercise

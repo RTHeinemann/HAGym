@@ -133,6 +133,8 @@ class TestSaveSetEquipmentOverride:
         store.async_get_current_open_workout = AsyncMock(return_value=None)
         store.async_start_workout = AsyncMock(return_value=9)
         store.async_finish_workout = AsyncMock()
+        store.async_get_latest_workout_id_for_user_since = AsyncMock(return_value=None)
+        store.async_touch_workout = AsyncMock()
         coord = _save_set_coordinator("ready", store)
         await coord.save_set(
             exercise="Bizepscurl", weight=11.3, reps=12, equipment="Kabelzug"
@@ -323,3 +325,62 @@ class TestSensorSetupRegistersAdder:
         # Duplicate invocation must not double-add.
         await coord._entity_adder("test_ex")
         assert len(added) == first_count
+
+
+# ---------------------------------------------------------------------------
+# P0#4: household scope always includes the active (personal) user
+# ---------------------------------------------------------------------------
+
+class TestEffectiveHouseholdUserIds:
+    def _coord(self, included, users, selected=None, current=None):
+        coord = _make_coordinator()
+        coord._included_user_ids = included
+        coord._users = users
+        coord._selected_user_id = selected
+        coord._current_user_id = current
+        coord._current_workout_user_id = None
+        coord._last_saved_set = None
+        return coord
+
+    def test_active_user_included_even_when_config_omits_them(self):
+        # The #4 bug: included_user_ids configured WITHOUT the active user ->
+        # household silently 0 while personal counts. Helper must add the active user.
+        coord = self._coord(
+            included=["other_user"],
+            users=[{"id": "other_user", "enabled": 1}, {"id": "lucas", "enabled": 1}],
+            selected="lucas",
+        )
+        ids = coord._effective_household_user_ids()
+        assert "other_user" in ids
+        assert "lucas" in ids
+
+    def test_explicit_scope_still_includes_personal(self):
+        coord = self._coord(
+            included=None, users=[{"id": "lucas", "enabled": 1}], selected="lucas"
+        )
+        ids = coord._effective_household_user_ids(explicit=["a"])
+        assert "a" in ids
+        assert "lucas" in ids
+
+    def test_fallback_all_enabled_users_excludes_disabled(self):
+        coord = self._coord(
+            included=None,
+            users=[
+                {"id": "u1", "enabled": 1},
+                {"id": "u2", "enabled": 0},
+                {"id": "lucas", "enabled": 1},
+            ],
+            selected="lucas",
+        )
+        ids = coord._effective_household_user_ids()
+        assert "u1" in ids
+        assert "lucas" in ids
+        assert "u2" not in ids
+
+    def test_legacy_fallback_when_no_users(self):
+        from custom_components.ha_fitness.const import LEGACY_USER_ID
+
+        coord = self._coord(included=None, users=[], selected=None, current=None)
+        ids = coord._effective_household_user_ids()
+        assert ids == [LEGACY_USER_ID]
+

@@ -77,6 +77,18 @@ class HAFitnessStore:
         """Mark a workout as finished."""
         await self._hass.async_add_executor_job(self._finish_workout, workout_id, finished_at)
 
+    async def async_get_latest_workout_id_for_user_since(
+        self, user_id: str, floor: datetime
+    ) -> int | None:
+        """Return the latest workout id for a user ending at/after floor (P0#5)."""
+        return await self._hass.async_add_executor_job(
+            self._get_latest_workout_id_for_user_since, user_id, _isoformat(floor)
+        )
+
+    async def async_touch_workout(self, workout_id: int, ts: datetime) -> None:
+        """Move a workout's end timestamps forward to ts (P0#5 session grouping)."""
+        await self._hass.async_add_executor_job(self._touch_workout, workout_id, _isoformat(ts))
+
     async def async_save_set(
         self,
         user_id: str,
@@ -929,6 +941,44 @@ class HAFitnessStore:
                 WHERE id = ?
                 """,
                 (ended_at, ended_at, ended_at, workout_id),
+            )
+            conn.commit()
+
+    def _get_latest_workout_id_for_user_since(
+        self, user_id: str, floor_iso: str
+    ) -> int | None:
+        """Return the most recent workout for a user ending at/after floor (P0#5).
+
+        "Ending" is COALESCE(ended_at, finished_at, started_at): a workout only
+        joins an implicit session window when it (or its start) is at/after the
+        floor timestamp. ISO-8601 UTC strings compare lexicographically, which
+        matches chronological order for the uniform format written by _isoformat.
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id FROM workouts
+                WHERE user_id = ?
+                  AND COALESCE(ended_at, finished_at, started_at) >= ?
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (user_id, floor_iso),
+            ).fetchone()
+            return int(row["id"]) if row is not None else None
+
+    def _touch_workout(self, workout_id: int, ts_iso: str) -> None:
+        """Move a workout's end timestamps forward (P0#5 session grouping)."""
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE workouts
+                SET finished_at = ?,
+                    ended_at = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (ts_iso, ts_iso, ts_iso, workout_id),
             )
             conn.commit()
 

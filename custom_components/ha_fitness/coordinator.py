@@ -88,6 +88,10 @@ def calculate_effective_weight(
     return entered_weight + body_weight * bodyweight_factor
 _CONFIRM_ACTION_START = "start_workout"
 _CONFIRM_ACTION_FINISH = "finish_workout"
+
+# P0#5: implicit save_set calls group into the user's latest workout when the
+# previous workout ended within this window (gap-based session, not calendar day).
+_IMPLICIT_SESSION_WINDOW_MINUTES = 90
 _STATE_START_CONFIRM = "start_confirm"
 _STATE_FINISH_CONFIRM = "finish_confirm"
 _INTENSITY_LOW = "low"
@@ -1336,15 +1340,7 @@ class HAFitnessCoordinator:
     ) -> None:
         """Refresh current-week aggregate analytics caches."""
         effective_personal_user_id = personal_user_id or self._resolve_personal_user_id()
-        effective_household_user_ids = household_user_ids or self._included_user_ids
-        if effective_household_user_ids is None:
-            effective_household_user_ids = [
-                str(row.get("id"))
-                for row in self._users
-                if row.get("id") and _coerce_enabled(row.get("enabled"), default=True)
-            ]
-            if not effective_household_user_ids:
-                effective_household_user_ids = [LEGACY_USER_ID]
+        effective_household_user_ids = self._effective_household_user_ids(household_user_ids)
         timezone_name, week_start_local, week_end_local, week_start_utc, week_end_utc = (
             _current_week_bounds(self.hass)
         )
@@ -1701,15 +1697,7 @@ class HAFitnessCoordinator:
     ) -> None:
         """Refresh personal and household weekly metric-history caches."""
         effective_personal_user_id = personal_user_id or self._resolve_personal_user_id()
-        effective_household_user_ids = household_user_ids or self._included_user_ids
-        if effective_household_user_ids is None:
-            effective_household_user_ids = [
-                str(row.get("id"))
-                for row in self._users
-                if row.get("id") and _coerce_enabled(row.get("enabled"), default=True)
-            ]
-            if not effective_household_user_ids:
-                effective_household_user_ids = [LEGACY_USER_ID]
+        effective_household_user_ids = self._effective_household_user_ids(household_user_ids)
         timezone_name, week_ranges = _weekly_ranges(
             self.hass,
             weeks=_WEEKLY_HISTORY_DEFAULT_WEEKS,
@@ -1884,7 +1872,7 @@ class HAFitnessCoordinator:
     ) -> None:
         """Refresh compact core total counters for personal + household scopes."""
         effective_personal_user_id = personal_user_id or self._resolve_personal_user_id()
-        effective_household_user_ids = household_user_ids or self._included_user_ids
+        effective_household_user_ids = self._effective_household_user_ids(household_user_ids)
 
         personal = await self._store.async_get_core_total_statistics(
             user_id=effective_personal_user_id
@@ -1942,7 +1930,7 @@ class HAFitnessCoordinator:
     ) -> None:
         """Refresh compact per-day metric statistics for personal + household scopes."""
         effective_personal_user_id = personal_user_id or self._resolve_personal_user_id()
-        effective_household_user_ids = household_user_ids or self._included_user_ids
+        effective_household_user_ids = self._effective_household_user_ids(household_user_ids)
         timezone_name, day_ranges = _daily_ranges(
             self.hass,
             days=day_count,
@@ -2778,10 +2766,17 @@ class HAFitnessCoordinator:
 
         Two-sided exercises (e.g. dumbbell curls with two dumbbells)
         are flagged so the entered per-side weight is doubled toward
-        total volume. One-sided exercises and all existing exercises
-        default to False (weight counted once).
+        total volume. The per-exercise ``doppel_zaehlen`` flag wins; the
+        session-wide flag acts as a manual override for the current session.
+        One-sided exercises and all existing exercises default to False.
         """
-        return self._doppel_zaehlen
+        if self._doppel_zaehlen:
+            return True
+        if exercise_id:
+            row = self._exercise_by_id.get(exercise_id)
+            if row is not None and int(row.get("doppel_zaehlen") or 0) == 1:
+                return True
+        return False
 
     def set_doppel_zaehlen(self, value: bool) -> None:
         """Set the doppel_zaehlen flag for the current workout session."""
@@ -3112,6 +3107,32 @@ class HAFitnessCoordinator:
                 return last_saved_user_id
         return LEGACY_USER_ID
 
+    def _effective_household_user_ids(self, explicit: list[str] | None = None) -> list[str]:
+        """Resolve the household scope for aggregation (P0#4 robustness).
+
+        Precedence: explicit argument > configured included_user_ids > all enabled
+        users > legacy fallback. The resolved personal (active) user is ALWAYS
+        included, so a user's own sets are never silently excluded from household
+        totals when included_user_ids is stale, incomplete, or unset.
+        """
+        ids: list[str]
+        if explicit:
+            ids = list(explicit)
+        elif self._included_user_ids:
+            ids = list(self._included_user_ids)
+        else:
+            ids = [
+                str(row.get("id"))
+                for row in self._users
+                if row.get("id") and _coerce_enabled(row.get("enabled"), default=True)
+            ]
+        if not ids:
+            ids = [LEGACY_USER_ID]
+        personal = self._resolve_personal_user_id()
+        if personal and personal not in ids:
+            ids.append(personal)
+        return ids
+
     async def async_refresh_statistics(self, notify: bool = True) -> None:
         """Refresh cached statistics from SQLite."""
         try:
@@ -3134,7 +3155,7 @@ class HAFitnessCoordinator:
             self._personal_total_workouts = await self._store.async_get_workout_count(personal_user_id)
             self._personal_recent_sets = await self._store.async_get_recent_sets(10, personal_user_id)
 
-            household_user_ids = self._included_user_ids or None
+            household_user_ids = self._effective_household_user_ids()
             self._household_total_volume = await self._store.async_get_household_total_volume(
                 household_user_ids
             )
@@ -3398,17 +3419,7 @@ class HAFitnessCoordinator:
     ) -> None:
         """Refresh metric-type-aware exercise statistics caches."""
         resolved_personal_user_id = personal_user_id or self._resolve_personal_user_id()
-        resolved_household_user_ids = (
-            household_user_ids if household_user_ids is not None else self._included_user_ids
-        )
-        if resolved_household_user_ids is None:
-            resolved_household_user_ids = [
-                str(row.get("id"))
-                for row in self._users
-                if row.get("id") is not None and int(row.get("enabled", 1)) == 1
-            ]
-            if not resolved_household_user_ids:
-                resolved_household_user_ids = [LEGACY_USER_ID]
+        resolved_household_user_ids = self._effective_household_user_ids(household_user_ids)
 
         global_stats: dict[str, dict[str, Any]] = {}
         personal_stats: dict[str, dict[str, Any]] = {}
@@ -3920,20 +3931,44 @@ class HAFitnessCoordinator:
                     refresh_stats=False,
                 )
             else:
-                workout_id = await self._store.async_start_workout(user_id, _now_utc())
-                await self._persist_set(
-                    user_id=user_id,
-                    workout_id=workout_id,
-                    set_number=1,
-                    selected_equipment_id=equipment_override,
-                    exercise_id=exercise_id,
-                    exercise_display=exercise_display,
-                    weight=weight,
-                    reps=reps,
-                    notes=notes,
-                    refresh_stats=False,
+                now = _now_utc()
+                session_floor = now - timedelta(minutes=_IMPLICIT_SESSION_WINDOW_MINUTES)
+                recent_workout_id = await self._store.async_get_latest_workout_id_for_user_since(
+                    user_id, session_floor
                 )
-                await self._store.async_finish_workout(workout_id, _now_utc())
+                if recent_workout_id is not None:
+                    # P0#5: sets inside the session window join the user's latest
+                    # workout instead of spawning a new one per set.
+                    workout_id = recent_workout_id
+                    await self._store.async_touch_workout(workout_id, now)
+                    set_number = await self._store.async_get_set_count_for_workout(workout_id) + 1
+                    await self._persist_set(
+                        user_id=user_id,
+                        workout_id=workout_id,
+                        set_number=set_number,
+                        selected_equipment_id=equipment_override,
+                        exercise_id=exercise_id,
+                        exercise_display=exercise_display,
+                        weight=weight,
+                        reps=reps,
+                        notes=notes,
+                        refresh_stats=False,
+                    )
+                else:
+                    workout_id = await self._store.async_start_workout(user_id, now)
+                    await self._persist_set(
+                        user_id=user_id,
+                        workout_id=workout_id,
+                        set_number=1,
+                        selected_equipment_id=equipment_override,
+                        exercise_id=exercise_id,
+                        exercise_display=exercise_display,
+                        weight=weight,
+                        reps=reps,
+                        notes=notes,
+                        refresh_stats=False,
+                    )
+                    await self._store.async_finish_workout(workout_id, now)
 
             await self.async_refresh_statistics(notify=False)
         except sqlite3.Error as err:
