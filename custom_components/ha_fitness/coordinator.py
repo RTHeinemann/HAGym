@@ -222,6 +222,7 @@ class HAFitnessCoordinator:
         # Per-user bodyweight (kg): {user_id: weight_kg}
         self._user_bodyweights: dict[str, float] = {}
         self._listeners: list[Callable[[], None]] = []
+        self._entity_adder = None  # Callable[[str], Awaitable[None]] | None; see set_runtime_entity_adder
         self._pending_confirmation_action: str | None = None
         self._pending_confirmation_expires_at: datetime | None = None
         self._confirmation_timeout_seconds: int = 10
@@ -2362,6 +2363,7 @@ class HAFitnessCoordinator:
         await self.async_refresh_exercises(notify=False)
         await self.async_refresh_statistics(notify=False)
         self._notify_listeners()
+        await self._notify_entity_adder(exercise_id)
 
     async def async_update_exercise(
         self,
@@ -2397,6 +2399,7 @@ class HAFitnessCoordinator:
             await self.async_refresh_exercises(notify=False)
             await self.async_refresh_statistics(notify=False)
             self._notify_listeners()
+            await self._notify_entity_adder(exercise_id)
         return updated
 
     async def async_disable_exercise(self, exercise_id: str) -> bool:
@@ -2681,6 +2684,37 @@ class HAFitnessCoordinator:
                 label += " [disabled]"
             options.append({"value": equipment_id, "label": label})
         return options
+
+    def set_runtime_entity_adder(self, adder) -> None:
+        """Register callback that adds HA entities for newly added exercises (P0#1)."""
+        self._entity_adder = adder
+
+    async def _notify_entity_adder(self, exercise_id: str) -> None:
+        """Let the entity platform add runtime entities for one exercise."""
+        if self._entity_adder is None:
+            return
+        try:
+            await self._entity_adder(exercise_id)
+        except Exception as err:  # pragma: no cover - defensive
+            _LOGGER.warning("HAGym runtime entity adder failed for %s: %s", exercise_id, err)
+
+    def equipment_id_from_input(self, value) -> str | None:
+        """Resolve an equipment reference (catalog id or display name) to a catalog id."""
+        if not value:
+            return None
+        raw = str(value).strip()
+        if raw in self._equipment_by_id:
+            return raw
+        lowered = raw.lower()
+        for equipment_id, row in self._equipment_by_id.items():
+            names = (
+                str(row.get("name_de") or "").lower(),
+                str(row.get("name_en") or "").lower(),
+                str(row.get("name") or "").lower(),
+            )
+            if lowered in names or lowered == str(equipment_id).lower():
+                return equipment_id
+        return None
 
     def get_equipment_for_exercise(self, exercise_id: str | None) -> str | None:
         """Return mapped equipment id for one exercise."""
@@ -3814,9 +3848,16 @@ class HAFitnessCoordinator:
         reps: int,
         notes: str | None = None,
         context_user_id: str | None = None,
+        equipment: str | None = None,
     ) -> None:
         """Save a set with explicitly provided data (used by service call)."""
         user_id = await self.resolve_user_id(context_user_id)
+        equipment_override = self.equipment_id_from_input(equipment)
+        if equipment and equipment_override is None:
+            _LOGGER.warning(
+                "HAGym save_set: unknown equipment reference '%s' - falling back to default resolution",
+                equipment,
+            )
         exercise_id = self.exercise_id_from_input(exercise)
         exercise_display = (
             self.exercise_display_name(exercise_id) if exercise_id is not None else exercise.strip()
@@ -3850,6 +3891,7 @@ class HAFitnessCoordinator:
                 user_id=user_id,
                 workout_id=self._current_workout_id,
                 set_number=self._current_set_number + 1,
+                selected_equipment_id=equipment_override,
                 exercise_id=exercise_id,
                 exercise_display=exercise_display,
                 weight=weight,
@@ -3869,6 +3911,7 @@ class HAFitnessCoordinator:
                     user_id=user_id,
                     workout_id=workout_id,
                     set_number=set_number,
+                    selected_equipment_id=equipment_override,
                     exercise_id=exercise_id,
                     exercise_display=exercise_display,
                     weight=weight,
@@ -3882,6 +3925,7 @@ class HAFitnessCoordinator:
                     user_id=user_id,
                     workout_id=workout_id,
                     set_number=1,
+                    selected_equipment_id=equipment_override,
                     exercise_id=exercise_id,
                     exercise_display=exercise_display,
                     weight=weight,

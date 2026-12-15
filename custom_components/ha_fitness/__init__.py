@@ -402,6 +402,7 @@ def _register_services(hass: HomeAssistant) -> None:
         weight: float = call.data[ATTR_WEIGHT]
         reps: int = call.data[ATTR_REPS]
         notes: str | None = call.data.get(ATTR_NOTES)
+        equipment: str | None = _optional_str(call.data.get(ATTR_EQUIPMENT))
 
         errors: list[str] = []
         if not exercise:
@@ -423,6 +424,7 @@ def _register_services(hass: HomeAssistant) -> None:
                 reps=reps,
                 notes=notes,
                 context_user_id=call.context.user_id,
+                equipment=equipment,
             )
 
     async def handle_save_current_set(call: ServiceCall) -> None:
@@ -938,6 +940,7 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Required(ATTR_WEIGHT): vol.Coerce(float),
                 vol.Required(ATTR_REPS): vol.Coerce(int),
                 vol.Optional(ATTR_NOTES): cv.string,
+                vol.Optional(ATTR_EQUIPMENT): cv.string,
             }
         ),
     )

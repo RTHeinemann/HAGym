@@ -1,5 +1,6 @@
 """Sensor platform for HAGym."""
 from __future__ import annotations
+import inspect
 from typing import Any
 
 from homeassistant.components.number import NumberEntity, NumberMode
@@ -136,6 +137,31 @@ async def async_setup_entry(
             entities.extend(_build_per_user_muscle_group_entities(coordinator, entry, user, muscle_group_id))
 
     async_add_entities(entities)
+
+    # --- P0#1: runtime entity adder (no config-entry reload needed) ---
+    runtime_added_exercise_ids: set[str] = set()
+
+    async def _add_runtime_exercise_entities(exercise_id: str) -> None:
+        """Add entities for a newly added exercise without reloading the entry."""
+        if exercise_id in runtime_added_exercise_ids:
+            return
+        if exercise_id not in coordinator.enabled_exercise_ids:
+            return
+        runtime_added_exercise_ids.add(exercise_id)
+        new_entities: list[SensorEntity] = []
+        new_entities.extend(_build_exercise_metric_entities(coordinator, entry, exercise_id))
+        for user in await coordinator.list_persons():
+            if not user.get("in_hagym"):
+                continue
+            new_entities.extend(_build_per_user_exercise_entities(coordinator, entry, user, exercise_id))
+        if new_entities:
+            # AddEntitiesCallback is a sync @callback in HA (returns None); some
+            # setups may pass an async callable. Handle both without awaiting None.
+            result = async_add_entities(new_entities)
+            if inspect.isawaitable(result):
+                await result
+
+    coordinator.set_runtime_entity_adder(_add_runtime_exercise_entities)
 
 
 class _HAFitnessSensorBase(SensorEntity):

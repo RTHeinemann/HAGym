@@ -24,7 +24,7 @@ finish_workout:
 
 save_set:
   name: Save Set
-  description: Logs a completed exercise set for the calling Home Assistant user context. Exercise can be an exercise_id or a display name. Equipment is stored from active equipment selection or mapped from the exercise. If no workout is active for that user, an implicit workout is created and finished automatically.
+  description: Logs a completed exercise set for the calling Home Assistant user context. Exercise can be an exercise_id or a display name. Equipment is stored from active equipment selection or mapped from the exercise, unless an explicit equipment reference (id or name) is given. If no workout is active for that user, an implicit workout is created and finished automatically.
   fields:
     exercise:
       name: Exercise
@@ -59,6 +59,13 @@ save_set:
       description: Optional notes about the set.
       required: false
       example: "Felt strong today"
+      selector:
+        text:
+    equipment:
+      name: Equipment
+      description: Optional explicit equipment reference (catalog id or display name). Overrides active selection / exercise mapping for this set only.
+      required: false
+      example: "SZ-Stange"
       selector:
         text:
 
