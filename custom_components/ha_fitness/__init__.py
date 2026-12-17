@@ -404,6 +404,9 @@ def _register_services(hass: HomeAssistant) -> None:
         reps: int = call.data[ATTR_REPS]
         notes: str | None = call.data.get(ATTR_NOTES)
         equipment: str | None = _optional_str(call.data.get(ATTR_EQUIPMENT))
+        # Explicit lane override (owner/chat-logging flow): service-data user_id wins
+        # over the caller context; unauthenticated callers (e.g. MCP) get their lane.
+        context_user_id: str | None = _optional_str(call.data.get(ATTR_USER_ID)) or call.context.user_id
 
         errors: list[str] = []
         if not exercise:
@@ -424,7 +427,7 @@ def _register_services(hass: HomeAssistant) -> None:
                 weight=weight,
                 reps=reps,
                 notes=notes,
-                context_user_id=call.context.user_id,
+                context_user_id=context_user_id,
                 equipment=equipment,
             )
 
@@ -946,6 +949,7 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Required(ATTR_EXERCISE): cv.string,
                 vol.Required(ATTR_WEIGHT): vol.Coerce(float),
                 vol.Required(ATTR_REPS): vol.Coerce(int),
+                vol.Optional(ATTR_USER_ID): cv.string,
                 vol.Optional(ATTR_NOTES): cv.string,
                 vol.Optional(ATTR_EQUIPMENT): cv.string,
             }

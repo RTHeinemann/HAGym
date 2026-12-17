@@ -68,6 +68,13 @@ save_set:
       example: "SZ-Stange"
       selector:
         text:
+    user_id:
+      name: User ID
+      description: Optional explicit HAGym user lane id. Wins over the caller context; use for owner/chat logging flows so sets land in one lane.
+      required: false
+      example: "e0bb7713fa8b405bbe2a787eb65bd228"
+      selector:
+        text:
 
 save_current_set:
   name: Save Current Set
