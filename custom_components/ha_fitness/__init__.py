@@ -33,6 +33,8 @@ from .const import (
     ATTR_EQUIPMENT_ID,
     ATTR_MUSCLE_GROUP,
     ATTR_MUSCLE_GROUP_ID,
+    ATTR_LOCATION,
+    ATTR_NAME,
     ATTR_NAME_DE,
     ATTR_NAME_EN,
     ATTR_NOTES,
@@ -82,6 +84,7 @@ from .const import (
     SERVICE_SAVE_SET,
     SERVICE_SELECT_USER,
     SERVICE_SELECT_EQUIPMENT,
+    SERVICE_ADD_EQUIPMENT,
     SERVICE_START_WORKOUT,
     SERVICE_UPDATE_EXERCISE,
     SERVICE_UPDATE_SET,
@@ -225,6 +228,7 @@ def _register_services(hass: HomeAssistant) -> None:
         SERVICE_SELECT_USER,
         SERVICE_REFRESH_USERS,
         SERVICE_SELECT_EQUIPMENT,
+        SERVICE_ADD_EQUIPMENT,
         SERVICE_ADD_EXERCISE,
         SERVICE_UPDATE_EXERCISE,
         SERVICE_DISABLE_EXERCISE,
@@ -463,6 +467,32 @@ def _register_services(hass: HomeAssistant) -> None:
         for coordinator in _all_coordinators():
             coordinator.set_active_equipment(
                 equipment_id, context_user_id=call.context.user_id
+            )
+
+    async def handle_add_equipment(call: ServiceCall) -> None:
+        equipment_id: str = call.data[ATTR_EQUIPMENT_ID].strip().lower()
+        if not equipment_id:
+            raise HomeAssistantError("equipment_id must not be empty.")
+        name: str | None = _optional_str(call.data.get(ATTR_NAME))
+        name_en: str | None = _optional_str(call.data.get(ATTR_NAME_EN))
+        name_de: str | None = _optional_str(call.data.get(ATTR_NAME_DE))
+        description: str | None = _optional_str(call.data.get(ATTR_DESCRIPTION))
+        icon: str | None = _optional_str(call.data.get(ATTR_ICON))
+        location: str | None = _optional_str(call.data.get(ATTR_LOCATION))
+        enabled: bool = bool(call.data.get(ATTR_ENABLED, True))
+        sort_order: int = int(call.data.get(ATTR_SORT_ORDER, 100))
+
+        for coordinator in _all_coordinators():
+            await coordinator.async_add_equipment(
+                equipment_id=equipment_id,
+                name=name,
+                name_en=name_en,
+                name_de=name_de,
+                description=description,
+                icon=icon,
+                location=location,
+                enabled=enabled,
+                sort_order=sort_order,
             )
 
     async def handle_add_exercise(call: ServiceCall) -> None:
@@ -981,6 +1011,24 @@ def _register_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(
         DOMAIN,
+        SERVICE_ADD_EQUIPMENT,
+        handle_add_equipment,
+        schema=vol.Schema(
+            {
+                vol.Required(ATTR_EQUIPMENT_ID): cv.string,
+                vol.Optional(ATTR_NAME): cv.string,
+                vol.Optional(ATTR_NAME_EN): cv.string,
+                vol.Optional(ATTR_NAME_DE): cv.string,
+                vol.Optional(ATTR_DESCRIPTION): cv.string,
+                vol.Optional(ATTR_ICON): cv.string,
+                vol.Optional(ATTR_LOCATION): cv.string,
+                vol.Optional(ATTR_ENABLED): cv.boolean,
+                vol.Optional(ATTR_SORT_ORDER): vol.Coerce(int),
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
         SERVICE_ADD_EXERCISE,
         handle_add_exercise,
         schema=vol.Schema(
@@ -1247,6 +1295,7 @@ def _unregister_services(hass: HomeAssistant) -> None:
         SERVICE_SELECT_USER,
         SERVICE_REFRESH_USERS,
         SERVICE_SELECT_EQUIPMENT,
+        SERVICE_ADD_EQUIPMENT,
         SERVICE_ADD_EXERCISE,
         SERVICE_UPDATE_EXERCISE,
         SERVICE_DISABLE_EXERCISE,

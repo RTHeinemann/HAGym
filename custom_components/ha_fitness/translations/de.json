@@ -1086,6 +1086,48 @@
         }
       }
     },
+    "add_equipment": {
+      "name": "Equipment hinzufügen",
+      "description": "Fügt einen Equipment-Katalogeintrag (SQLite) hinzu oder aktualisiert ihn und erfrischt Equipment-/Übungs-Caches zur Laufzeit.",
+      "fields": {
+        "equipment_id": {
+          "name": "Equipment-ID",
+          "description": "Stabile eindeutige ID (klein/Unterstriche empfohlen), z. B. kettlebell."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Optionaler Anzeigename. Fällt auf name_en/name_de/ID zurück."
+        },
+        "name_en": {
+          "name": "Englischer Name",
+          "description": "Optionaler englischer Anzeigename."
+        },
+        "name_de": {
+          "name": "Deutscher Name",
+          "description": "Optionaler deutscher Anzeigename."
+        },
+        "description": {
+          "name": "Beschreibung",
+          "description": "Optionale Katalog-Beschreibung."
+        },
+        "icon": {
+          "name": "Icon",
+          "description": "Optionales MDI-Icon, z. B. mdi:kettlebell."
+        },
+        "location": {
+          "name": "Standort",
+          "description": "Optionales Standort-Label (z. B. Homegym, Garage)."
+        },
+        "enabled": {
+          "name": "Aktiv",
+          "description": "Ob das Equipment in den aktiven Optionen erscheint."
+        },
+        "sort_order": {
+          "name": "Sortierung",
+          "description": "Niedrigere Werte erscheinen zuerst."
+        }
+      }
+    },
     "add_muscle_group": {
       "name": "Muskelgruppe hinzufügen",
       "description": "Fügt eine Muskelgruppe im SQLite-Katalog hinzu oder reaktiviert sie und aktualisiert Muskelgruppen-Statistiken."

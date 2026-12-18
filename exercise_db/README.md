@@ -53,12 +53,15 @@ bekannte IDs werden aktualisiert, neue angelegt. Muskel-Zuordnungen
 
 ## Equipment-Fallstricke
 
-- Equipment lässt sich **nur per UI** anlegen (Einstellungen → Geräte & Dienste →
-  HAGym → Konfigurieren → add_equipment); es gibt keinen Service dafür.
-- Der Importer meldet Equipment, das im Ziel fehlt (z. B. `kettlebell`).
-  Übungen mit fehlendem Equipment_id bleiben importiert, tauchen aber
-  nicht unter einem Equipment-Filter auf, bis das Equipment existiert.
-- `langhantel`/`szstange` existieren nur auf LIVE (Lucas-Anlagen), nicht auf DEV.
+- **`add_equipment`-Service (seit 18.12.2026):** Der Importer legt Equipment aus
+  dem `equipment:`-Abschnitt der DB bei Bedarf selbst an. Auf Ziel-Instanzen
+  ohne den Service-Commit (z. B. PROD vor HACS-Update) → Warnung + UI-Hinweis.
+- **Entity-Namen variieren pro Instanz** (LIVE nutzt `hafitness_*`, DEV `hagym_*`)
+  — Importer probiert beide Varianten.
+- Equipment-IDs sind wie Übungs-IDs stabil; der Import ist ein Upsert — die DB ist
+  die Wahrheit, manuelle UI-Änderungen werden beim nächsten Import überschrieben.
+- `szstange` existiert nur auf LIVE (Lucas-Anlage) und wird von keiner DB-Übung
+  referenziert — daher nicht in der DB deklariert.
 
 ## Abgrenzung
 

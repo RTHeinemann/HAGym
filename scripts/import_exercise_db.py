@@ -7,8 +7,9 @@ Ziele:
 
 Der Import ist idempotent (Upsert): bestehende Übungen werden aktualisiert,
 unbekannte neue angelegt. Übung→Muskel-Mappings werden über
-assign_muscle_group_to_exercise gesetzt. Equipment wird NICHT automatisch
-angelegt (dafür gibt es keinen Service) — fehlendes Equipment wird gemeldet.
+assign_muscle_group_to_exercise gesetzt. Equipment aus dem `equipment:`-Abschnitt
+der DB wird bei Bedarf per `ha_fitness.add_equipment`-Service angelegt (auf
+einem Ziel ohne den neuen Service-Commit → Warnung + UI-Hinweis).
 
 Aufruf:
   python3 scripts/import_exercise_db.py [--dry-run] [--base-url URL]
@@ -185,6 +186,39 @@ def main() -> int:
         log("WARNUNG: sensor.hafitness_equipment_katalog nicht erreichbar — Equipment-Abgleich übersprungen.")
 
     declared_new_equipment = {str(e.get("id")): e for e in (data.get("equipment") or [])}
+
+    # Deklariertes Equipment anlegen, falls im Ziel fehlend (add_equipment-Service)
+    created_equipment: list[str] = []
+    eq_service_missing = False
+    for eq_id, decl in declared_new_equipment.items():
+        if not eq_id or eq_id in known_equipment:
+            continue
+        if args.dry_run:
+            log(f"  [dry-run] würde Equipment anlegen: {eq_id}")
+            created_equipment.append(eq_id)
+            continue
+        payload = {
+            "equipment_id": eq_id,
+            "name": decl.get("name_de") or decl.get("name_en") or eq_id,
+            "name_en": decl.get("name_en") or decl.get("name_de") or eq_id,
+            "name_de": decl.get("name_de") or decl.get("name_en") or eq_id,
+            "description": decl.get("description"),
+            "icon": decl.get("icon"),
+            "location": decl.get("location"),
+            "enabled": bool(decl.get("enabled", True)),
+            "sort_order": int(decl.get("sort_order", 100)),
+        }
+        ok, err = client.call_service("ha_fitness", "add_equipment", payload)
+        if ok:
+            known_equipment.add(eq_id)
+            created_equipment.append(eq_id)
+            log(f"  ✓ Equipment angelegt: {eq_id}")
+        elif "404" in err:
+            eq_service_missing = True
+            log(f"  ⚠ add_equipment-Service nicht verfügbar auf Ziel — '{eq_id}' nicht angelegt")
+        else:
+            log(f"  ✗ Equipment '{eq_id}' anlegen fehlgeschlagen: {err}")
+
     missing_equipment: dict[str, list[str]] = {}
 
     ok_count = 0
@@ -276,13 +310,18 @@ def main() -> int:
 
     # Abschlussbericht
     log("")
+    if created_equipment:
+        log(f"Equipment neu angelegt: {', '.join(sorted(created_equipment))}")
     if missing_equipment:
-        log("⚠️  Fehlendes Equipment im Ziel (keine Service-Anlage möglich → UI nutzen):")
+        log("⚠️  Fehlendes Equipment im Ziel (nicht deklariert → manuell anlegen):")
         for eq_id, ex_ids in sorted(missing_equipment.items()):
             decl = declared_new_equipment.get(eq_id, {})
             log(f"  - '{eq_id}' wird gebraucht von: {', '.join(ex_ids)}"
                 + (f" (deklariert: {decl.get('name_de', '?')})" if decl else ""))
-        log("  Anlegen: HA → Einstellungen → Geräte & Dienste → HAGym → Konfigurieren → add_equipment")
+        if eq_service_missing:
+            log("  Hinweis: add_equipment-Service fehlt auf Ziel — Integration aktualisieren (HACS), dann Import erneut ausführen.")
+        else:
+            log("  Anlegen: HA → Einstellungen → Geräte & Dienste → HAGym → Konfigurieren → add_equipment")
     if not args.dry_run:
         log(f"Import abgeschlossen: {ok_count} Übungen ok, {fail_count} Fehler.")
     else:

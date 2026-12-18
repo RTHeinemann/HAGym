@@ -1086,6 +1086,48 @@
         }
       }
     },
+    "add_equipment": {
+      "name": "Add Equipment",
+      "description": "Adds or updates an equipment catalog entry (SQLite) and refreshes runtime equipment/exercise caches.",
+      "fields": {
+        "equipment_id": {
+          "name": "Equipment ID",
+          "description": "Stable unique ID (lowercase/underscore recommended), e.g. kettlebell."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Optional display name. Falls back to name_en/name_de/id."
+        },
+        "name_en": {
+          "name": "English Name",
+          "description": "Optional English display name."
+        },
+        "name_de": {
+          "name": "German Name",
+          "description": "Optional German display name."
+        },
+        "description": {
+          "name": "Description",
+          "description": "Optional catalog description."
+        },
+        "icon": {
+          "name": "Icon",
+          "description": "Optional MDI icon, e.g. mdi:kettlebell."
+        },
+        "location": {
+          "name": "Location",
+          "description": "Optional location label (e.g. home gym, garage)."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "Whether the equipment appears in active options."
+        },
+        "sort_order": {
+          "name": "Sort Order",
+          "description": "Lower values appear first."
+        }
+      }
+    },
     "add_muscle_group": {
       "name": "Add Muscle Group",
       "description": "Adds or reactivates a muscle group in the SQLite catalog and refreshes muscle group statistics."

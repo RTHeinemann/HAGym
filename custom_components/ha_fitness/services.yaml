@@ -106,6 +106,70 @@ select_equipment:
       selector:
         text:
 
+add_equipment:
+  name: Add Equipment
+  description: Adds or updates an equipment catalog entry (SQLite) and refreshes runtime equipment/exercise caches.
+  fields:
+    equipment_id:
+      name: Equipment ID
+      description: Stable unique ID (lowercase/underscore recommended), for example kettlebell.
+      required: true
+      selector:
+        text:
+    name:
+      name: Name
+      description: Optional display name. Falls back to name_en/name_de/id when empty.
+      required: false
+      selector:
+        text:
+    name_en:
+      name: English Name
+      description: Optional English display name.
+      required: false
+      selector:
+        text:
+    name_de:
+      name: German Name
+      description: Optional German display name.
+      required: false
+      selector:
+        text:
+    description:
+      name: Description
+      description: Optional catalog description.
+      required: false
+      selector:
+        text:
+    icon:
+      name: Icon
+      description: Optional MDI icon, for example mdi:kettlebell.
+      required: false
+      selector:
+        text:
+    location:
+      name: Location
+      description: Optional location label (e.g. home gym, garage).
+      required: false
+      selector:
+        text:
+    enabled:
+      name: Enabled
+      description: Whether the equipment appears in active equipment options.
+      required: false
+      default: true
+      selector:
+        boolean:
+    sort_order:
+      name: Sort Order
+      description: Lower values appear first in the active equipment select.
+      required: false
+      selector:
+        number:
+          min: -10000
+          max: 10000
+          step: 1
+          mode: box
+
 add_exercise:
   name: Add Exercise
   description: Adds or reactivates an exercise in the SQLite catalog and refreshes runtime exercise options/statistics.

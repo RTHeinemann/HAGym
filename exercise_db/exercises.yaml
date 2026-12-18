@@ -25,8 +25,8 @@
 #   - IDs sind stabil und unveränderlich (Historie hängt daran!)
 #   - Neue Übungen einfach anhangen; Import ist idempotent (Upsert)
 #   - Neue Muskelgruppen hier unter muscle_groups eintragen (Import legt sie an)
-#   - Neue Equipment-Typen unter equipment deklarieren; Equipment selbst wird
-#     per UI angelegt (Einstellungen → Geräte & Dienste → HAGym → Konfigurieren)
+#   - Neue Equipment-Typen unter equipment deklarieren — der Importer legt sie
+#     per add_equipment-Service an (sofern die Ziel-Integration den Service kennt)
 # ============================================================================
 
 meta:
@@ -43,14 +43,21 @@ meta:
 # Aktuell leer: alle folgenden Gruppen existieren bereits (const.py DEFAULT_MUSCLE_GROUPS).
 muscle_groups: []
 
-# Equipment-Typen, die im Ziel-Katalog noch fehlen (Import warnt + Anleitung).
+# Equipment-Typen, die der Katalog enthalten soll (Import legt fehlende per
+# add_equipment-Service an; auf Ziel-Instanzen ohne den neuen Service-Commit
+# → Warnung + UI-Hinweis).
 equipment:
   - id: kettlebell
     name_de: "Kettlebell"
     name_en: "Kettlebell"
     icon: "mdi:kettlebell"
     sort_order: 100
-    note: "Fehlt in DEV und PROD — anlegen via HAGym-Options-Flow (UI) oder Übung disabled lassen."
+    note: "Fehlt in DEV+PROD — Importer legt es an (PROD erst nach HACS-Update der Integration)."
+  - id: langhantel
+    name_de: "Langhantel"
+    name_en: "Langhantel"
+    sort_order: 100
+    note: "Spiegelt PROD-Stand (Lucas-Anlage, name_en='Langhantel', kein Icon) — hält DEV konsistent."
 
 # ----------------------------------------------------------------------------
 # Übungen
