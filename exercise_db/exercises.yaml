@@ -1,0 +1,235 @@
+# ============================================================================
+# HAGym Übungsdatenbank (Exercise Database) — KANONISCHE QUELLE
+# ============================================================================
+#
+# Diese Datei ist die versioniertete Wahrheit für den Übungs-Katalog der
+# HAGym-Integration. Import in eine HA-Instanz:
+#
+#     python3 scripts/import_exercise_db.py            # DEV (Standard)
+#     python3 scripts/import_exercise_db.py --dry-run  # nur prüfen
+#
+# Schema pro Übung (alle Felder exceptoid):
+#   id            (Pflicht)  stabiler Kleinbuchstaben-Slug, z.B. lateral_raise
+#   name_de       (Pflicht)  deutscher Anzeigename
+#   name_en       (Pflicht)  englischer Anzeigename
+#   metric_type   strength | bodyweight | duration | distance | cardio | hold | custom
+#   muscle_group  Legacy-Einzelfeld (primäre Gruppe; wird von HA ausgewertet)
+#   equipment     Equipment-Label (frei, z.B. "Kurzhantel")
+#   equipment_id  Equipment-Katalog-ID (muss im Ziel existieren, sonst Warnung)
+#   muscles       Liste {group, role, weight_factor}; role = primary|secondary|stabilizer
+#   sort_order    niedrig = weiter oben in der Übungsauswahl
+#   source        Quellen-Kennung (siehe meta.sources)
+#   notes         frei, wird nicht importiert
+#
+# Regeln:
+#   - IDs sind stabil und unveränderlich (Historie hängt daran!)
+#   - Neue Übungen einfach anhangen; Import ist idempotent (Upsert)
+#   - Neue Muskelgruppen hier unter muscle_groups eintragen (Import legt sie an)
+#   - Neue Equipment-Typen unter equipment deklarieren; Equipment selbst wird
+#     per UI angelegt (Einstellungen → Geräte & Dienste → HAGym → Konfigurieren)
+# ============================================================================
+
+meta:
+  db_version: 1
+  updated: "2026-12-18"
+  maintainer: "Jarvis"
+  sources:
+    - key: holdstrong-schultern
+      url: "https://www.holdstrong.de/die-zehn-besten-uebungen-fuer-staerkere-und-definierte-schultern-fuer-maenner/"
+      title: "Die zehn besten Übungen für stärkere und definierte Schultern für Männer"
+      fetched: "2026-12-18"
+
+# Neue Muskelgruppen, die noch nicht im Katalog sind (Import legt sie an).
+# Aktuell leer: alle folgenden Gruppen existieren bereits (const.py DEFAULT_MUSCLE_GROUPS).
+muscle_groups: []
+
+# Equipment-Typen, die im Ziel-Katalog noch fehlen (Import warnt + Anleitung).
+equipment:
+  - id: kettlebell
+    name_de: "Kettlebell"
+    name_en: "Kettlebell"
+    icon: "mdi:kettlebell"
+    sort_order: 100
+    note: "Fehlt in DEV und PROD — anlegen via HAGym-Options-Flow (UI) oder Übung disabled lassen."
+
+# ----------------------------------------------------------------------------
+# Übungen
+# ----------------------------------------------------------------------------
+exercises:
+
+  # 1) Schulterdrücken mit Langhantel (Grundübung, alle drei Deltaanteile)
+  #    Bereits im Default-Katalog (shoulder_press) — Import führt es auf DB-Stand.
+  - id: shoulder_press
+    name_de: "Schulterdrücken Langhantel"
+    name_en: "Barbell Shoulder Press"
+    metric_type: strength
+    muscle_group: shoulders
+    equipment: "Langhantel"
+    equipment_id: langhantel
+    muscles:
+      - {group: shoulders, role: primary,   weight_factor: 1.0}
+      - {group: triceps,   role: secondary, weight_factor: 0.5}
+      - {group: chest,     role: stabilizer, weight_factor: 0.2}
+    sort_order: 40
+    source: holdstrong-schultern
+    notes: "Füße stabil, Griff etwas breiter als schulterbreit; kontrolliert auf Schulterhöhe absenken."
+
+  # 2) Kurzhantel-Schulterdrücken (mehr Bewegungsfreiheit, mehr Stabilität)
+  - id: dumbbell_shoulder_press
+    name_de: "Kurzhantel-Schulterdrücken"
+    name_en: "Dumbbell Shoulder Press"
+    metric_type: strength
+    muscle_group: shoulders
+    equipment: "Kurzhantel"
+    equipment_id: dumbbell_area
+    muscles:
+      - {group: shoulders, role: primary,   weight_factor: 1.0}
+      - {group: triceps,   role: secondary, weight_factor: 0.5}
+    sort_order: 90
+    source: holdstrong-schultern
+    notes: "Sitzend auf Bank mit Rückenlehne; Hanteln auf Schulterhöhe, nach oben drücken bis Arme gestreckt."
+
+  # 3) Seitheben mit Kurzhanteln (Isolation mittlerer Deltoideus)
+  #    Bereits auf LIVE vorhanden (lateral_raise) — Import hält IDs synchron.
+  - id: lateral_raise
+    name_de: "Seitheben"
+    name_en: "Lateral Raise"
+    metric_type: strength
+    muscle_group: shoulders
+    equipment: "Kurzhantel"
+    equipment_id: dumbbell_area
+    muscles:
+      - {group: shoulders, role: primary,   weight_factor: 1.0}
+      - {group: traps,     role: secondary, weight_factor: 0.35}
+    sort_order: 100
+    source: holdstrong-schultern
+    notes: "Aufrecht, Arme gestreckt bis Schulterhöhe heben; langsam senken."
+
+  # 4) Frontheben mit Kurzhanteln (vorderer Deltoideus + obere Brust)
+  - id: front_raise
+    name_de: "Frontheben"
+    name_en: "Front Raise"
+    metric_type: strength
+    muscle_group: shoulders
+    equipment: "Kurzhantel"
+    equipment_id: dumbbell_area
+    muscles:
+      - {group: shoulders, role: primary,   weight_factor: 1.0}
+      - {group: chest,     role: secondary, weight_factor: 0.35}
+    sort_order: 110
+    source: holdstrong-schultern
+    notes: "Hüftbreiter Stand; Hanteln vor den Oberschenkeln bis Schulterhöhe heben."
+
+  # 5) Arnold Press (ganze Schulter + Rotationsreiz)
+  - id: arnold_press
+    name_de: "Arnold Press"
+    name_en: "Arnold Press"
+    metric_type: strength
+    muscle_group: shoulders
+    equipment: "Kurzhantel"
+    equipment_id: dumbbell_area
+    muscles:
+      - {group: shoulders, role: primary,   weight_factor: 1.0}
+      - {group: triceps,   role: secondary, weight_factor: 0.5}
+    sort_order: 120
+    source: holdstrong-schultern
+    notes: "Sitzend; Handgelenke während des Drückens nach außen rotieren."
+
+  # 6) Rudern aufrecht mit Langhantel (mittlerer Deltoideus + Trapez)
+  - id: upright_row
+    name_de: "Aufrechtes Rudern Langhantel"
+    name_en: "Barbell Upright Row"
+    metric_type: strength
+    muscle_group: shoulders
+    equipment: "Langhantel"
+    equipment_id: langhantel
+    muscles:
+      - {group: shoulders, role: primary,   weight_factor: 1.0}
+      - {group: traps,     role: secondary, weight_factor: 0.5}
+    sort_order: 130
+    source: holdstrong-schultern
+    notes: "Schulterbreiter Griff; Langhantel eng am Körper bis Brusthöhe ziehen."
+
+  # 7) Face Pulls am Kabelzug mit Seil (hintere Schulter + Rotatorenmanschette)
+  #    Bereits auf LIVE vorhanden (face_pulls) — Import hält IDs synchron.
+  - id: face_pulls
+    name_de: "Face Pulls"
+    name_en: "Face Pulls"
+    metric_type: strength
+    muscle_group: shoulders
+    equipment: "Kabelzugturm"
+    equipment_id: cable_tower
+    muscles:
+      - {group: shoulders, role: primary,   weight_factor: 1.0}
+      - {group: rhomboids, role: secondary, weight_factor: 0.5}
+      - {group: traps,     role: secondary, weight_factor: 0.35}
+    sort_order: 140
+    source: holdstrong-schultern
+    notes: "Seil auf Augenhöhe ziehen, Ellbogen nach außen führen; kontrollierte Rückbewegung."
+
+  # 8) Reverse Flys mit Kurzhanteln (hintere Schulter, liegend oder vorgebeugt)
+  - id: reverse_fly
+    name_de: "Reverse Flys (Vorgebeugt/Liegend)"
+    name_en: "Reverse Fly"
+    metric_type: strength
+    muscle_group: shoulders
+    equipment: "Kurzhantel"
+    equipment_id: dumbbell_area
+    muscles:
+      - {group: shoulders, role: primary,   weight_factor: 1.0}
+      - {group: rhomboids, role: secondary, weight_factor: 0.4}
+    sort_order: 150
+    source: holdstrong-schultern
+    notes: "Flachbank oder vorgebeugt im Stand; Arme seitlich bis parallel zum Boden heben."
+
+  # 9) Überkopfdrücken mit Kettlebell (Stabilität + Core)
+  - id: kettlebell_overhead_press
+    name_de: "Kettlebell Überkopfdrücken"
+    name_en: "Kettlebell Overhead Press"
+    metric_type: strength
+    muscle_group: shoulders
+    equipment: "Kettlebell"
+    equipment_id: kettlebell
+    muscles:
+      - {group: shoulders, role: primary,   weight_factor: 1.0}
+      - {group: core,      role: stabilizer, weight_factor: 0.25}
+    sort_order: 160
+    source: holdstrong-schultern
+    notes: "Einarmig aus Schulterhöhe über den Kopf drücken; Seite wechseln."
+
+  # 10) Kettlebell Swings (explosive Ganzkörperübung)
+  #     Der Artikel zählt sie als Schulterübung; physiologisch ist es primär
+  #     eine Hüfte-String-Übung — Mapping accordingly, Schultern nur secundär.
+  - id: kettlebell_swing
+    name_de: "Kettlebell Swings"
+    name_en: "Kettlebell Swings"
+    metric_type: strength
+    muscle_group: glutes
+    equipment: "Kettlebell"
+    equipment_id: kettlebell
+    muscles:
+      - {group: glutes,     role: primary,   weight_factor: 1.0}
+      - {group: hamstrings, role: secondary, weight_factor: 0.5}
+      - {group: core,       role: stabilizer, weight_factor: 0.25}
+      - {group: shoulders,  role: secondary, weight_factor: 0.5}
+      - {group: traps,      role: secondary, weight_factor: 0.3}
+    sort_order: 170
+    source: holdstrong-schultern
+    notes: "Hüftbreit; explosiv nach vorne auf Schulterhöhe schwungvoll heben (Hip-Hinge, kein Squat!)."
+
+# ----------------------------------------------------------------------------
+# Template für künftige Chargen (einkommentieren + anpassen):
+#
+#  - id: Beispiel_übung        # Slug: klein, Unterstriche, stabil!
+#    name_de: "..."
+#    name_en: "..."
+#    metric_type: strength
+#    muscle_group: shoulders    # primäre Gruppe (Legacy-Feld)
+#    equipment: "..."           # freies Label
+#    equipment_id: cable_tower  # muss im Ziel-Katalog existieren
+#    muscles:
+#      - {group: ..., role: primary, weight_factor: 1.0}
+#    sort_order: 180
+#    source: <quellen-key oder neu in meta.sources>
+#    notes: "..."
+# ----------------------------------------------------------------------------
