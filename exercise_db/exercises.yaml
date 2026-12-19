@@ -42,7 +42,7 @@
 # ============================================================================
 
 meta:
-  db_version: 4
+  db_version: 5
   updated: "2026-12-19"
   maintainer: "Jarvis"
   sources:
@@ -69,6 +69,10 @@ meta:
     - key: klassiker-eigene
       url: ""
       title: "Eigene Auswahl (Standard-Übungen ohne dedizierten Quellenartikel): shrugs"
+      fetched: "2026-12-19"
+    - key: lucas-ausdauer
+      url: ""
+      title: "Lucas-Altrag (Chat 19.12.2026): Ausdauer-Umfang — Crosstrainer + Laufen/Radfahren/Schwimmen"
       fetched: "2026-12-19"
 
 # Neue Muskelgruppen, die noch nicht im Katalog sind (Import legt sie an).
@@ -153,6 +157,13 @@ equipment:
     name_en: "Langhantel"
     sort_order: 100
     note: "Spiegelt PROD-Stand (Lucas-Anlage, name_en='Langhantel', kein Icon) — hält DEV konsistent."
+  # --- Lucas-Ausdauer (19.12.) ---
+  - id: crosstrainer
+    name_de: "Crosstrainer"
+    name_en: "Elliptical"
+    icon: "mdi:heart-pulse"
+    sort_order: 60
+    note: "Lucas 19.12.: einziges Ausdauer-Gerät (mdi:treadmill existiert nicht in MDI → heart-pulse)."
 
 # ----------------------------------------------------------------------------
 # Übungen
@@ -773,6 +784,51 @@ exercises:
     sort_order: 440
     source: holdstrong-brust
     notes: "Brustfokussiert via Vorneigung des Oberkörpers; Ellbogen nicht komplett strecken. Equipment-Frage (Parallelbarren/Rack-Aufsatz?) — aktuell squat_rack gemappt."
+
+  # ---- Ausdauer (Lucas-Altrag 19.12.: Crosstrainer + Laufen/Radfahren/Schwimmen) ----
+  # metric_type=cardio: Dauer Pflicht (load = Minuten × Intensitätsfaktor),
+  # Distanz optional (Pace min/km nur wenn Dauer AND Distanz geloggt).
+  # Keine muscles-Mappings (Ausdauer wird über Dauer/Distanz/HF statistiziert).
+
+  # 39) Crosstrainer (Elliptical)
+  - id: crosstrainer
+    name_de: "Crosstrainer"
+    name_en: "Elliptical"
+    metric_type: cardio
+    equipment_ids: [crosstrainer]
+    sort_order: 500
+    source: lucas-ausdauer
+    notes: "Einziges Ausdauer-Gerät (Lucas 19.12.). Distanz am Gerät unzuverlässig → Dauer ist die verlässliche Metrik."
+
+  # 40) Laufen (Joggen = dasselbe Muster, niedrigere Intensität)
+  - id: running
+    name_de: "Laufen"
+    name_en: "Running"
+    metric_type: cardio
+    equipment_ids: [no_equipment]
+    sort_order: 510
+    source: lucas-ausdauer
+    notes: "Joggen/Laufen ist EIN Muster — Intensität unterscheidet sich pro Satz (Intensitäts-Faktor im cardio-Load). Distanz optional → Pace min/km."
+
+  # 41) Radfahren
+  - id: cycling
+    name_de: "Radfahren"
+    name_en: "Cycling"
+    metric_type: cardio
+    equipment_ids: [no_equipment]
+    sort_order: 520
+    source: lucas-ausdauer
+    notes: "Outdoor-Radfahren. Distanz optional → Pace min/km."
+
+  # 42) Schwimmen
+  - id: swimming
+    name_de: "Schwimmen"
+    name_en: "Swimming"
+    metric_type: cardio
+    equipment_ids: [no_equipment]
+    sort_order: 530
+    source: lucas-ausdauer
+    notes: "Distanz oft ungenau (Beckenmaß) → Dauer ist die verlässliche Metrik."
 
 # ----------------------------------------------------------------------------
 # Template für künftige Chargen (einkommentieren + anpassen):

@@ -150,3 +150,19 @@ M:N-Link von `bicep_curl` bekommen).
   sind **Legacy-Beispiele** aus der YAML-Ära (vor der SQLite-Umstellung) — nicht
   die Quelle der Wahrheit. Diese DB hier ist es.
 - Produktions-Regeln (DEV/PROD-Trennung) siehe `~/projects/HAGym/AGENTS.md`.
+
+## Ausdauer (cardio) — ab db_version 5 (19.12.2026)
+
+- 4 Cardio-Übungen: `crosstrainer`, `running` (Laufen/Joggen — EIN Muster,
+  Intensität unterscheidet pro Satz), `cycling`, `swimming` — alle
+  `metric_type: cardio`. Quelle: `lucas-ausdauer` (Lucas-Chat 19.12.).
+- Mechanik: cardio-Load = Minuten × Intensitätsfaktor (low 0.8 / moderate 1.0 /
+  hard 1.4 / very_hard 1.8, Default 1.0). **Dauer Pflicht**, Distanz optional
+  (Pace min/km nur wenn Dauer UND Distanz geloggt). Keine muscles-Mappings
+  (Ausdauer wird über Dauer/Distanz/HF statistiziert).
+- Equipment: `crosstrainer` → [crosstrainer] (neuer Equipment-Eintrag,
+  mdi:heart-pulse — mdi:treadmill existiert nicht in MDI); running/cycling/
+  swimming → [no_equipment].
+- Logging-Pfad: Service `ha_fitness.save_activity` (NICHT save_set — das
+  verwirft nicht-strength-Übungen). Felder: duration_seconds, distance_m,
+  calories, steps, avg/max_heart_rate, intensity, user_id-Lane.
