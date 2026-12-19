@@ -66,9 +66,8 @@ Lucas-Wunsch: LIVE und Repo sollen denselben Katalogstand haben. Gespiegelt aus
   fitness_bands, no_equipment, szstange) → DB vollständig: 12 Equipment = LIVE.
 - **Muskelgruppen:** LIVE = exakt `const.py DEFAULT_MUSCLE_GROUPS` (19 Stück) —
   nichts zu ergänzen, `muscle_groups: []` bleibt korrekt.
-- Die 7 manuellen Übungen haben `muscles: []`: die LIVE-Mapping-Tabelle ist per
-  HA-API nicht einsehbar — bewusst keine erfundenen Mappings. Nachtragen via
-  `assign_muscle_group_to_exercise`, falls gewünscht.
+- Die 7 manuellen Übungen hatten `muscles: []` (LIVE-Mapping-Tabelle per API
+  nicht einsehbar) — **19.12. nach Lucas-Auftrag nachgetragen** (s. Charge 2).
 - Auffälligkeit (offen für Lucas): LIVE-Statistik zeigt `reverse_butterfly` als
   Top-Übung für **obliques** (8 Sätze) — physiologisch unplausibel, vermutlich
   UI-Vergreifen. Nicht gespiegelt.
@@ -77,6 +76,31 @@ Lucas-Wunsch: LIVE und Repo sollen denselben Katalogstand haben. Gespiegelt aus
   Muskelgruppen-Katalogeinträge — gespiegelt wie auf LIVE.
 - DEV-Import nach dem Abgleich verifiziert: 24/24 Übungen, 12 Equipment aktiv,
   M:N-Links korrekt (19.12.2026).
+
+## Charge 2: Rücken / Beine-Po / Brust (19.12.2026, db_version 4)
+
+Lucas-Auftrag 19.12.: „mach erstmal 1 und 3“ (zweite Charge destillieren +
+Mappings der manuellen Übungen nachtragen). **38 Übungen gesamt.**
+
+- **+14 neue Übungen:**
+  - Rücken (5): pull_ups, shrugs, back_extension, pallof_press, farmers_walk
+    (Quelle: myprotein-ruecken; shrugs = eigene Auswahl, Quelle `klassiker-eigene`)
+  - Beine/Po (4): hip_thrust, side_lunges, glute_kickback, hip_abduction
+    (Quelle: holdstrong-popo)
+  - Brust (5): incline_press, dumbbell_fly, cable_crossover, dumbbell_pullover,
+    dips (Quelle: holdstrong-brust)
+- **Mappings der 7 manuellen Übungen nachgetragen** (butterfly, leg_curls,
+  leg_extensions, overhead_triceps_extension, plank, push_ups,
+  reverse_butterfly) — nach Standard-Bewegungsanalyse + const.py-Konvention
+  (primary 1.0/0.8, secondary 0.5/0.4/0.35, stabilizer ≤0.3).
+- Import 19.12.: DEV 38/38 ok; LIVE 38/38 ok, 102/102 Muskel-Mappings,
+  M:N-Vollvergleich YAML↔LIVE identisch (10 Equipment-Einträge), Tests 173 passed.
+- **Offene Equipment-Fragen an Lucas:** Klimmzugstange (pull_ups → squat_rack
+  gemappt), Dips-Stangen (dips → squat_rack gemappt), Roman Chair
+  (back_extension → no_equipment), Abduktoren-Gerät (hip_abduction →
+  cable_tower), Brustpress-Gerät (nicht aufgenommen — Maschinelles Brustdrücken
+  = bench_press-Variante). Bestehende Übungen bewusst NICHT angefasst
+  (row/Bankdrücken-Erweiterung, cable_crossover↔butterfly-Konsolidierung: offene Fragen).
 
 ## Chargen ergänzen (z. B. Rücken-Übungen von einer anderen Seite)
 

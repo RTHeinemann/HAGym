@@ -42,7 +42,7 @@
 # ============================================================================
 
 meta:
-  db_version: 3
+  db_version: 4
   updated: "2026-12-19"
   maintainer: "Jarvis"
   sources:
@@ -53,6 +53,22 @@ meta:
     - key: live-sync
       url: "http://192.168.178.2:8123"
       title: "LIVE-Katalog-Abgleich PROD (192.168.178.2) — 14 zusätzlich registrierte Übungen + 10 Equipment, snapshot 19.12.2026"
+      fetched: "2026-12-19"
+    - key: holdstrong-brust
+      url: "https://www.holdstrong.de/die-zehn-besten-uebungen-fuer-eine-staerkere-groessere-und-definierte-brustmuskulatur/"
+      title: "Die zehn besten Übungen für eine stärkere, größere und definierte Brustmuskulatur"
+      fetched: "2026-12-19"
+    - key: holdstrong-popo
+      url: "https://www.holdstrong.de/der-ultimative-leitfaden-fuer-ein-effektives-po-workout/"
+      title: "Der ultimative Ratgeber für einen straffen Po: Effektive Übungen und Tipps für Gesäßmuskeltraining"
+      fetched: "2026-12-19"
+    - key: myprotein-ruecken
+      url: "https://de.myprotein.com/thezone/training/rueckentrainin-6-beste-uebungen-starker-ruecken"
+      title: "Rückentraining 101: Die 6 besten Übungen für einen starken Rücken"
+      fetched: "2026-12-19"
+    - key: klassiker-eigene
+      url: ""
+      title: "Eigene Auswahl (Standard-Übungen ohne dedizierten Quellenartikel): shrugs"
       fetched: "2026-12-19"
 
 # Neue Muskelgruppen, die noch nicht im Katalog sind (Import legt sie an).
@@ -423,10 +439,11 @@ exercises:
     notes: "LIVE-Default-Seed."
 
   # --- Manuell auf LIVE angelegte Übungen (Lucas, via UI/Dashboard).
-  #     Die LIVE-Mapping-Tabelle (Roles/Weight-Faktoren) ist per HA-API nicht
-  #     einsehbar — daher muscles: [] (keine erfundenen Mappings); Legacy-
-  #     muscle_group-Label ist gespiegelt. Reale Mappings ggf. nachtragen via
-  #     assign_muscle_group_to_exercise (Import ist additiv, löscht nicht).
+  #     19.12.2026 (Lucas-Auftrag): muscles-Listen NACHTRAGEN —Mappings nach
+  #     Standard-Bewegungsanalyse + Konventionen aus const.py (primary 1.0/0.8,
+  #     secondary 0.5/0.4/0.35, stabilizer ≤0.3). LIVE-Mapping-Tabelle war per
+  #     API nicht einsehbar; Import ist additiv (Upsert pro Paar) — bestehende
+  #     LIVE-Mappings bleiben erhalten.
 
   # 18) Butterfly (LIVE seit 26.05.)
   - id: butterfly
@@ -435,7 +452,8 @@ exercises:
     metric_type: strength
     muscle_group: chest
     equipment_ids: [dumbbell_area]
-    muscles: []
+    muscles:
+      - {group: chest, role: primary, weight_factor: 1.0}
     sort_order: 100
     source: live-sync
     notes: "Nur LIVE (26.05.). Mapping s. Abschnitts-Kommentar."
@@ -447,7 +465,10 @@ exercises:
     metric_type: strength
     muscle_group: legs
     equipment_ids: [leg_curl_machine]
-    muscles: []
+    muscles:
+      - {group: hamstrings, role: primary,    weight_factor: 1.0}
+      - {group: glutes,     role: secondary,  weight_factor: 0.4}
+      - {group: calves,      role: stabilizer, weight_factor: 0.25}
     sort_order: 100
     source: live-sync
     notes: "Nur LIVE (21.07.). Legacy-Label 'legs'. Mapping s. Abschnitts-Kommentar."
@@ -459,7 +480,8 @@ exercises:
     metric_type: strength
     muscle_group: legs
     equipment_ids: [leg_extension_machine]
-    muscles: []
+    muscles:
+      - {group: quadriceps, role: primary, weight_factor: 1.0}
     sort_order: 100
     source: live-sync
     notes: "Nur LIVE (21.07.). Legacy-Label 'legs'. Mapping s. Abschnitts-Kommentar."
@@ -471,7 +493,8 @@ exercises:
     metric_type: strength
     muscle_group: triceps
     equipment_ids: [cable_tower]
-    muscles: []
+    muscles:
+      - {group: triceps, role: primary, weight_factor: 1.0}
     sort_order: 100
     source: live-sync
     notes: "Nur LIVE (22.08.). Mapping s. Abschnitts-Kommentar."
@@ -483,7 +506,12 @@ exercises:
     metric_type: hold
     muscle_group: core
     equipment_ids: [no_equipment]
-    muscles: []
+    muscles:
+      - {group: core,            role: primary,    weight_factor: 1.0}
+      - {group: abs,             role: secondary,  weight_factor: 0.6}
+      - {group: obliques,        role: secondary,  weight_factor: 0.5}
+      - {group: erector_spinae, role: stabilizer, weight_factor: 0.3}
+      - {group: shoulders,       role: stabilizer, weight_factor: 0.2}
     sort_order: 100
     source: live-sync
     notes: "Nur LIVE (27.05.). metric_type hold. Mapping s. Abschnitts-Kommentar."
@@ -495,7 +523,11 @@ exercises:
     metric_type: strength
     muscle_group: chest
     equipment_ids: [no_equipment]
-    muscles: []
+    muscles:
+      - {group: chest,     role: primary,    weight_factor: 1.0}
+      - {group: triceps,   role: secondary,  weight_factor: 0.5}
+      - {group: shoulders, role: secondary,  weight_factor: 0.35}
+      - {group: core,       role: stabilizer, weight_factor: 0.25}
     sort_order: 100
     source: live-sync
     notes: "Nur LIVE (22.08.). Mapping s. Abschnitts-Kommentar."
@@ -509,10 +541,238 @@ exercises:
     metric_type: strength
     muscle_group: back
     equipment_ids: [cable_tower]
-    muscles: []
+    muscles:
+      - {group: shoulders, role: primary,   weight_factor: 1.0}
+      - {group: rhomboids, role: secondary, weight_factor: 0.5}
+      - {group: traps,      role: secondary, weight_factor: 0.4}
     sort_order: 100
     source: live-sync
     notes: "Nur LIVE (27.08.). Mapping s. Abschnitts-Kommentar + obliques-Auffälligkeit."
+
+  # ============================================================================
+  # 2. CHARGE 19.12.2026 (db_version 4): RÜCKEN / BEINE-PO / BRUST
+  # Quellen: holdstrong-brust, holdstrong-popo, myprotein-ruecken,
+  # klassiker-eigene (s. meta.sources). Lucas-Modell: Übungen variations-
+  # neutral, Equipment als M:N-Dimension. Offene Equipment-Fragen (Klimmzug-
+  # stange, Dips-Stangen, Roman Chair, Abduktoren-Gerät, Brustpress-Gerät)
+  # s. Report an Lucas — aktuell über die vorhandenen 12 Equipment gemappt.
+  # ============================================================================
+
+  # --- Rücken (Quellen: myprotein-ruecken / klassiker-eigene) ---
+
+  # 25) Klimmzüge (myprotein: "Klimmzüge im weiten Griff" ≈ Latzug-Muster;
+  #     Mapping spiegelt lat_pulldown aus const.py)
+  - id: pull_ups
+    name_de: "Klimmzüge"
+    name_en: "Pull Ups"
+    metric_type: strength
+    muscle_group: back
+    equipment_ids: [squat_rack]
+    muscles:
+      - {group: lats,      role: primary,   weight_factor: 1.0}
+      - {group: biceps,    role: secondary, weight_factor: 0.5}
+      - {group: rhomboids, role: secondary, weight_factor: 0.4}
+      - {group: traps,      role: secondary, weight_factor: 0.3}
+    sort_order: 200
+    source: myprotein-ruecken
+    notes: "Körpergewicht; ggf. Zusatzgewicht. Equipment squat_rack gemappt (Racks haben oft Klimmzugstange) — eigene Stange? → Equipment-Eintrag nachlegen (offene Frage)."
+
+  # 26) Schulterzucken (eigene Auswahl — klassische Trapez-Übung, nicht in
+  #     den Quellenartikeln enthalten)
+  - id: shrugs
+    name_de: "Schulterzucken"
+    name_en: "Shrugs"
+    metric_type: strength
+    muscle_group: back
+    equipment_ids: [langhantel, dumbbell_area, kettlebell]
+    muscles:
+      - {group: traps,      role: primary,   weight_factor: 1.0}
+      - {group: rhomboids, role: secondary, weight_factor: 0.3}
+    sort_order: 210
+    source: klassiker-eigene
+    notes: "Schulterblätter vertikal zum Ohr heben (kein Rotieren, kein Kopfmitheben)."
+
+  # 27) Rückenstreckung (Roman Chair) — myprotein: "beste dynamische
+  #     Lendenstreckung" (Erector Spinae, Paraspinalen, QL)
+  - id: back_extension
+    name_de: "Rückenstreckung (Roman Chair)"
+    name_en: "Back Extension"
+    metric_type: strength
+    muscle_group: back
+    equipment_ids: [no_equipment]
+    muscles:
+      - {group: erector_spinae, role: primary,   weight_factor: 1.0}
+      - {group: glutes,         role: secondary, weight_factor: 0.5}
+      - {group: hamstrings,     role: secondary, weight_factor: 0.35}
+    sort_order: 220
+    source: myprotein-ruecken
+    notes: "Körpergewicht-Variante; Gewichtsscheibe/Kugelhantel zur Steigerung. Roman-Chair-Gerät nicht im Equipment-Katalog (offene Frage)."
+
+  # 28) Pallof Press (myprotein: Anti-Rotation; Erektor Spinae, QL, obliques)
+  - id: pallof_press
+    name_de: "Pallof Press"
+    name_en: "Pallof Press"
+    metric_type: strength
+    muscle_group: core
+    equipment_ids: [cable_tower, fitness_bands]
+    muscles:
+      - {group: core,            role: primary,    weight_factor: 1.0}
+      - {group: obliques,       role: secondary,  weight_factor: 0.5}
+      - {group: erector_spinae, role: stabilizer, weight_factor: 0.3}
+    sort_order: 230
+    source: myprotein-ruecken
+    notes: "Seitlich am Kabelzug/Band: Griff zur Brust führen, 5s halten, Rotation verhindern; beide Seiten."
+
+  # 29) Farmer's Walk / Suitcase Carry (myprotein: einhändig; KH/LH/KG)
+  - id: farmers_walk
+    name_de: "Farmer's Walk"
+    name_en: "Farmer's Walk"
+    metric_type: strength
+    muscle_group: core
+    equipment_ids: [dumbbell_area, langhantel, kettlebell]
+    muscles:
+      - {group: core,     role: primary,    weight_factor: 1.0}
+      - {group: obliques, role: secondary,  weight_factor: 0.5}
+      - {group: forearms, role: secondary,  weight_factor: 0.4}
+    sort_order: 240
+    source: myprotein-ruecken
+    notes: "Aufrecht gehen, Wirbelsäule neutral; unilaterale Variante (Suitcase Carry) bei einhändig."
+
+  # --- Beine/Po (Quelle: holdstrong-popo) ---
+
+  # 30) Hip Thrusts — Gluteus maximus isolation (Artikels: "effektivste Übung")
+  - id: hip_thrust
+    name_de: "Hip Thrusts (Beckenheben)"
+    name_en: "Hip Thrusts"
+    metric_type: strength
+    muscle_group: glutes
+    equipment_ids: [bench_station, langhantel]
+    muscles:
+      - {group: glutes,     role: primary,   weight_factor: 1.0}
+      - {group: hamstrings, role: secondary, weight_factor: 0.5}
+      - {group: quadriceps, role: secondary, weight_factor: 0.3}
+    sort_order: 300
+    source: holdstrong-popo
+    notes: "Ober Rücken an Bank, Langhantel über der Hüfte; Becken explosiv heben, oben 1s halten."
+
+  # 31) Seitliche Ausfallschritte (Artikels: KH, ggf. LH zur Intensivierung;
+  #     trainiert Gluteus medius + adductors)
+  - id: side_lunges
+    name_de: "Seitliche Ausfallschritte"
+    name_en: "Side Lunges"
+    metric_type: strength
+    muscle_group: legs
+    equipment_ids: [dumbbell_area, langhantel]
+    muscles:
+      - {group: quadriceps, role: primary,    weight_factor: 1.0}
+      - {group: glutes,     role: primary,    weight_factor: 0.8}
+      - {group: adductors,  role: secondary,  weight_factor: 0.5}
+      - {group: core,        role: stabilizer, weight_factor: 0.25}
+    sort_order: 310
+    source: holdstrong-popo
+    notes: "Weiten Seitenschritt, Gesäß nach hinten/schrägf, Standbein durchdrücken; beide Seiten."
+
+  # 32) Glute Kickbacks am Kabelzug (Artikels: Fußschlaufe, Gluteus max +
+  #     Oberschenkelrückseite)
+  - id: glute_kickback
+    name_de: "Glute Kickbacks"
+    name_en: "Glute Kickbacks"
+    metric_type: strength
+    muscle_group: glutes
+    equipment_ids: [cable_tower]
+    muscles:
+      - {group: glutes,     role: primary,   weight_factor: 1.0}
+      - {group: hamstrings, role: secondary, weight_factor: 0.4}
+    sort_order: 320
+    source: holdstrong-popo
+    notes: "Fußschlaufe am Kabelzug; Bein ohne Schwung nach hinten heben, Rücken gerade."
+
+  # 33) Hüftabduktion (Artikels: Kabelzug oder Gerät; Gluteus medius/minimus)
+  - id: hip_abduction
+    name_de: "Hüftabduktion"
+    name_en: "Hip Abduction"
+    metric_type: strength
+    muscle_group: glutes
+    equipment_ids: [cable_tower]
+    muscles:
+      - {group: abductors, role: primary,   weight_factor: 1.0}
+      - {group: glutes,    role: secondary, weight_factor: 0.5}
+    sort_order: 330
+    source: holdstrong-popo
+    notes: "Fußschlaufe am Kabelzug: Bein seitlich away führen, kontrolliert zurück. Abduktoren-Gerät nicht im Katalog (offene Frage)."
+
+  # --- Brust (Quelle: holdstrong-brust) ---
+
+  # 34) Schrägbankdrücken (Artikels: obere Brust/clavicular head; KH)
+  - id: incline_press
+    name_de: "Schrägbankdrücken"
+    name_en: "Incline Press"
+    metric_type: strength
+    muscle_group: chest
+    equipment_ids: [dumbbell_area]
+    muscles:
+      - {group: chest,     role: primary,   weight_factor: 1.0}
+      - {group: shoulders, role: secondary, weight_factor: 0.5}
+      - {group: triceps,   role: secondary, weight_factor: 0.4}
+    sort_order: 400
+    source: holdstrong-brust
+    notes: "Bank 30-45°; Fokus obere Brust. LH-Variante als weiteren Equipment-Link ergänzbar (offene Frage)."
+
+  # 35) Fliegende mit Kurzhanteln (Artikels: Isolation, innere Fasern;
+  #     Schrägbank-Variante = gleicher Muster-Winkel, keine eigene Übung)
+  - id: dumbbell_fly
+    name_de: "Fliegende (Kurzhantel)"
+    name_en: "Dumbbell Fly"
+    metric_type: strength
+    muscle_group: chest
+    equipment_ids: [dumbbell_area]
+    muscles:
+      - {group: chest, role: primary, weight_factor: 1.0}
+    sort_order: 410
+    source: holdstrong-brust
+    notes: "Isolation in Dehnung+Kontraktion; Arme weit öffnen, ohne Schwung zusammenführen."
+
+  # 36) Kabelzug Crossover (Artikels: Brustmitte, maximale Spannung)
+  - id: cable_crossover
+    name_de: "Kabelzug Crossover"
+    name_en: "Cable Crossover"
+    metric_type: strength
+    muscle_group: chest
+    equipment_ids: [cable_tower]
+    muscles:
+      - {group: chest, role: primary, weight_factor: 1.0}
+    sort_order: 420
+    source: holdstrong-brust
+    notes: "Zwischen zwei Kabelzug-Stationen; Griffe vor der Brust kreuzen. Gleiches Bewegungsmuster wie butterfly (Pec-Deck) — Konsolidierung? (offene Frage)"
+
+  # 37) Pulllover mit Kurzhantel (Artikels: dehnt Pectoralis Major + Lat)
+  - id: dumbbell_pullover
+    name_de: "Pulllover"
+    name_en: "Dumbbell Pullover"
+    metric_type: strength
+    muscle_group: chest
+    equipment_ids: [dumbbell_area]
+    muscles:
+      - {group: chest, role: primary,   weight_factor: 1.0}
+      - {group: lats,  role: secondary, weight_factor: 0.5}
+    sort_order: 430
+    source: holdstrong-brust
+    notes: "Eine KH über dem Kopf; hinter den Kopf absenken (Dehnung), dann zur Startposition heben."
+
+  # 38) Dips (brustfokussiert; Artikels: untere Brust, Schultern+Trizeps)
+  - id: dips
+    name_de: "Dips"
+    name_en: "Dips"
+    metric_type: strength
+    muscle_group: chest
+    equipment_ids: [squat_rack]
+    muscles:
+      - {group: chest,     role: primary,   weight_factor: 1.0}
+      - {group: triceps,   role: secondary, weight_factor: 0.5}
+      - {group: shoulders, role: secondary, weight_factor: 0.35}
+    sort_order: 440
+    source: holdstrong-brust
+    notes: "Brustfokussiert via Vorneigung des Oberkörpers; Ellbogen nicht komplett strecken. Equipment-Frage (Parallelbarren/Rack-Aufsatz?) — aktuell squat_rack gemappt."
 
 # ----------------------------------------------------------------------------
 # Template für künftige Chargen (einkommentieren + anpassen):
