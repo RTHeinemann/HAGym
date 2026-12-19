@@ -31,6 +31,7 @@ from .const import (
     ATTR_DESCRIPTION,
     ATTR_EQUIPMENT,
     ATTR_EQUIPMENT_ID,
+    ATTR_EQUIPMENT_IDS,
     ATTR_MUSCLE_GROUP,
     ATTR_MUSCLE_GROUP_ID,
     ATTR_LOCATION,
@@ -64,6 +65,7 @@ from .const import (
     ATTR_STARTED_AT,
     ATTR_WORKOUT_ID,
     SERVICE_ADD_EXERCISE,
+    SERVICE_ASSIGN_EXERCISE_EQUIPMENT,
     SERVICE_ADD_SET_TO_WORKOUT,
     SERVICE_ADD_MUSCLE_GROUP,
     SERVICE_ASSIGN_MUSCLE_GROUP_TO_EXERCISE,
@@ -231,6 +233,7 @@ def _register_services(hass: HomeAssistant) -> None:
         SERVICE_ADD_EQUIPMENT,
         SERVICE_ADD_EXERCISE,
         SERVICE_UPDATE_EXERCISE,
+        SERVICE_ASSIGN_EXERCISE_EQUIPMENT,
         SERVICE_DISABLE_EXERCISE,
         SERVICE_REFRESH_EXERCISES,
         SERVICE_ADD_MUSCLE_GROUP,
@@ -502,6 +505,12 @@ def _register_services(hass: HomeAssistant) -> None:
         muscle_group: str | None = _optional_str(call.data.get(ATTR_MUSCLE_GROUP))
         equipment: str | None = _optional_str(call.data.get(ATTR_EQUIPMENT))
         equipment_id: str | None = _optional_str(call.data.get(ATTR_EQUIPMENT_ID))
+        raw_equipment_ids = call.data.get(ATTR_EQUIPMENT_IDS)
+        equipment_ids: list[str] | None = None
+        if raw_equipment_ids is not None:
+            if isinstance(raw_equipment_ids, str):
+                raw_equipment_ids = [raw_equipment_ids]
+            equipment_ids = [str(item) for item in raw_equipment_ids]
         metric_type: str | None = _optional_str(call.data.get(ATTR_METRIC_TYPE))
         enabled: bool = bool(call.data.get(ATTR_ENABLED, True))
         sort_order: int = int(call.data.get(ATTR_SORT_ORDER, 0))
@@ -528,7 +537,20 @@ def _register_services(hass: HomeAssistant) -> None:
                 enabled=enabled,
                 sort_order=sort_order,
                 doppel_zaehlen=doppel_zaehlen,
+                equipment_ids=equipment_ids,
             )
+
+    async def handle_assign_exercise_equipment(call: ServiceCall) -> None:
+        """Replace the M:N equipment links of one exercise (strict: unknown refs fail)."""
+        exercise_id: str = call.data[ATTR_EXERCISE_ID].strip().lower()
+        if not exercise_id:
+            raise HomeAssistantError("exercise_id must not be empty.")
+        raw_refs = call.data.get(ATTR_EQUIPMENT_IDS) or []
+        if isinstance(raw_refs, str):
+            raw_refs = [raw_refs]
+        refs = [str(item) for item in raw_refs]
+        for coordinator in _all_coordinators():
+            await coordinator.async_set_exercise_equipment_links(exercise_id, refs)
 
     async def handle_update_exercise(call: ServiceCall) -> None:
         exercise_id: str = call.data[ATTR_EXERCISE_ID].strip().lower()
@@ -1039,10 +1061,22 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Optional(ATTR_MUSCLE_GROUP): cv.string,
                 vol.Optional(ATTR_EQUIPMENT): cv.string,
                 vol.Optional(ATTR_EQUIPMENT_ID): cv.string,
+                vol.Optional(ATTR_EQUIPMENT_IDS): vol.All(cv.ensure_list, [cv.string]),
                 vol.Optional(ATTR_METRIC_TYPE): cv.string,
                 vol.Optional(ATTR_ENABLED): cv.boolean,
                 vol.Optional(ATTR_SORT_ORDER): vol.Coerce(int),
                 vol.Optional(ATTR_DOBBEL_ZAEHLEN): cv.boolean,
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ASSIGN_EXERCISE_EQUIPMENT,
+        handle_assign_exercise_equipment,
+        schema=vol.Schema(
+            {
+                vol.Required(ATTR_EXERCISE_ID): cv.string,
+                vol.Required(ATTR_EQUIPMENT_IDS): vol.All(cv.ensure_list, [cv.string]),
             }
         ),
     )
@@ -1298,6 +1332,7 @@ def _unregister_services(hass: HomeAssistant) -> None:
         SERVICE_ADD_EQUIPMENT,
         SERVICE_ADD_EXERCISE,
         SERVICE_UPDATE_EXERCISE,
+        SERVICE_ASSIGN_EXERCISE_EQUIPMENT,
         SERVICE_DISABLE_EXERCISE,
         SERVICE_REFRESH_EXERCISES,
         SERVICE_ADD_MUSCLE_GROUP,

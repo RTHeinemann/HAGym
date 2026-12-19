@@ -8,30 +8,42 @@
 #     python3 scripts/import_exercise_db.py            # DEV (Standard)
 #     python3 scripts/import_exercise_db.py --dry-run  # nur prüfen
 #
-# Schema pro Übung (alle Felder exceptoid):
-#   id            (Pflicht)  stabiler Kleinbuchstaben-Slug, z.B. lateral_raise
-#   name_de       (Pflicht)  deutscher Anzeigename
-#   name_en       (Pflicht)  englischer Anzeigename
-#   metric_type   strength | bodyweight | duration | distance | cardio | hold | custom
-#   muscle_group  Legacy-Einzelfeld (primäre Gruppe; wird von HA ausgewertet)
-#   equipment     Equipment-Label (frei, z.B. "Kurzhantel")
-#   equipment_id  Equipment-Katalog-ID (muss im Ziel existieren, sonst Warnung)
-#   muscles       Liste {group, role, weight_factor}; role = primary|secondary|stabilizer
-#   sort_order    niedrig = weiter oben in der Übungsauswahl
-#   source        Quellen-Kennung (siehe meta.sources)
-#   notes         frei, wird nicht importiert
+# Datenmodell (seit db_version 2, M:N — Lucas-Entscheidung 18./19.12.2026):
+#   Übung = schlankes Bewegungsmuster (NEUTRALER Name, z.B. "Schulterdrücken").
+#   Equipment = eigene Dimension. Eine Übung ist mit allen logisch passenden
+#   Equipment verknüpft (M:N über die Tabelle exercise_equipment). Es gibt
+#   KEINE Equipment-Varianten-Übungen mehr ("Bizepscurls mit SZ-Stange" etc.) —
+#   sonst fragmentieren Historie/PR/Statistik über Varianten.
+#
+# Schema pro Übung:
+#   id             (Pflicht)  stabiler Kleinbuchstaben-Slug, z.B. lateral_raise
+#   name_de        (Pflicht)  deutscher Anzeigename (NEUTRAL — ohne Equipment!)
+#   name_en        (Pflicht)  englischer Anzeigename (neutral)
+#   metric_type    strength | bodyweight | duration | distance | cardio | hold | custom
+#   muscle_group   Legacy-Einzelfeld (primäre Gruppe; wird von HA ausgewertet)
+#   equipment_ids  Liste von Equipment-Katalog-IDs, für die die Übung logisch
+#                  passt (z.B. [langhantel, dumbbell_area, kettlebell]).
+#                  Der Importer filtert unbekannte IDs heraus (Bericht) und
+#                  schreibt die Verknüpfung per add_exercise-Service.
+#   enabled        false = im Katalog ausgeblendet (konsolidierte Varianten)
+#   muscles        Liste {group, role, weight_factor}; role = primary|secondary|stabilizer
+#   sort_order     niedrig = weiter oben in der Übungsauswahl
+#   source         Quellen-Kennung (siehe meta.sources)
+#   notes          frei, wird nicht importiert
 #
 # Regeln:
 #   - IDs sind stabil und unveränderlich (Historie hängt daran!)
-#   - Neue Übungen einfach anhangen; Import ist idempotent (Upsert)
+#   - Neue Übungen einfach anhängen; Import ist idempotent (Upsert)
 #   - Neue Muskelgruppen hier unter muscle_groups eintragen (Import legt sie an)
 #   - Neue Equipment-Typen unter equipment deklarieren — der Importer legt sie
 #     per add_equipment-Service an (sofern die Ziel-Integration den Service kennt)
+#   - Equipment-Verknüpfungen einer bestehenden Übung nachträglich ändern:
+#     Service ha_fitness.assign_exercise_equipment (M:N ersetzen) oder UI
 # ============================================================================
 
 meta:
-  db_version: 1
-  updated: "2026-12-18"
+  db_version: 2
+  updated: "2026-12-19"
   maintainer: "Jarvis"
   sources:
     - key: holdstrong-schultern
@@ -52,7 +64,7 @@ equipment:
     name_en: "Kettlebell"
     icon: "mdi:kettlebell"
     sort_order: 100
-    note: "Fehlt in DEV+PROD — Importer legt es an (PROD erst nach HACS-Update der Integration)."
+    note: "In DEV+PROD vorhanden (seit 18.12.2026)."
   - id: langhantel
     name_de: "Langhantel"
     name_en: "Langhantel"
@@ -64,37 +76,37 @@ equipment:
 # ----------------------------------------------------------------------------
 exercises:
 
-  # 1) Schulterdrücken mit Langhantel (Grundübung, alle drei Deltaanteile)
-  #    Bereits im Default-Katalog (shoulder_press) — Import führt es auf DB-Stand.
+  # 1) Schulterdrücken (Grundübung, alle drei Deltaanteile)
+  #    M:N-Kernbeispiel: EINE Übung, drei passende Equipment (Langhantel,
+  #    Kurzhantel-Bereich, Kettlebell). Keine Varianten-Einträge mehr!
   - id: shoulder_press
-    name_de: "Schulterdrücken Langhantel"
-    name_en: "Barbell Shoulder Press"
+    name_de: "Schulterdrücken"
+    name_en: "Shoulder Press"
     metric_type: strength
     muscle_group: shoulders
-    equipment: "Langhantel"
-    equipment_id: langhantel
+    equipment_ids: [langhantel, dumbbell_area, kettlebell]
     muscles:
       - {group: shoulders, role: primary,   weight_factor: 1.0}
       - {group: triceps,   role: secondary, weight_factor: 0.5}
       - {group: chest,     role: stabilizer, weight_factor: 0.2}
     sort_order: 40
     source: holdstrong-schultern
-    notes: "Füße stabil, Griff etwas breiter als schulterbreit; kontrolliert auf Schulterhöhe absenken."
+    notes: "Füße stabil, Griff etwas breiter als schulterbreit; kontrolliert auf Schulterhöhe absenken. Equipment-Wahl je nach verfügbarer Ausrüstung (Langhantel/Kurzhantel/Kettlebell)."
 
-  # 2) Kurzhantel-Schulterdrücken (mehr Bewegungsfreiheit, mehr Stabilität)
+  # 2) [KONSOLIDIERT → shoulder_press] Kurzhantel-Schulterdrücken
+  #    war eigene Variante (18.12.), seit M:N-Modell ausgeblendet. ID bleibt
+  #    erhalten, damit alte Historie referenzierbar ist.
   - id: dumbbell_shoulder_press
-    name_de: "Kurzhantel-Schulterdrücken"
-    name_en: "Dumbbell Shoulder Press"
+    name_de: "Kurzhantel-Schulterdrücken (konsolidiert)"
+    name_en: "Dumbbell Shoulder Press (consolidated)"
     metric_type: strength
     muscle_group: shoulders
-    equipment: "Kurzhantel"
-    equipment_id: dumbbell_area
-    muscles:
-      - {group: shoulders, role: primary,   weight_factor: 1.0}
-      - {group: triceps,   role: secondary, weight_factor: 0.5}
+    equipment_ids: []
+    enabled: false
+    muscles: []
     sort_order: 90
     source: holdstrong-schultern
-    notes: "Sitzend auf Bank mit Rückenlehne; Hanteln auf Schulterhöhe, nach oben drücken bis Arme gestreckt."
+    notes: "Konsolidiert in shoulder_press (M:N, 19.12.2026). Nicht mehr wählbar."
 
   # 3) Seitheben mit Kurzhanteln (Isolation mittlerer Deltoideus)
   #    Bereits auf LIVE vorhanden (lateral_raise) — Import hält IDs synchron.
@@ -103,8 +115,7 @@ exercises:
     name_en: "Lateral Raise"
     metric_type: strength
     muscle_group: shoulders
-    equipment: "Kurzhantel"
-    equipment_id: dumbbell_area
+    equipment_ids: [dumbbell_area]
     muscles:
       - {group: shoulders, role: primary,   weight_factor: 1.0}
       - {group: traps,     role: secondary, weight_factor: 0.35}
@@ -118,8 +129,7 @@ exercises:
     name_en: "Front Raise"
     metric_type: strength
     muscle_group: shoulders
-    equipment: "Kurzhantel"
-    equipment_id: dumbbell_area
+    equipment_ids: [dumbbell_area]
     muscles:
       - {group: shoulders, role: primary,   weight_factor: 1.0}
       - {group: chest,     role: secondary, weight_factor: 0.35}
@@ -133,8 +143,7 @@ exercises:
     name_en: "Arnold Press"
     metric_type: strength
     muscle_group: shoulders
-    equipment: "Kurzhantel"
-    equipment_id: dumbbell_area
+    equipment_ids: [dumbbell_area]
     muscles:
       - {group: shoulders, role: primary,   weight_factor: 1.0}
       - {group: triceps,   role: secondary, weight_factor: 0.5}
@@ -144,12 +153,11 @@ exercises:
 
   # 6) Rudern aufrecht mit Langhantel (mittlerer Deltoideus + Trapez)
   - id: upright_row
-    name_de: "Aufrechtes Rudern Langhantel"
-    name_en: "Barbell Upright Row"
+    name_de: "Aufrechtes Rudern"
+    name_en: "Upright Row"
     metric_type: strength
     muscle_group: shoulders
-    equipment: "Langhantel"
-    equipment_id: langhantel
+    equipment_ids: [langhantel]
     muscles:
       - {group: shoulders, role: primary,   weight_factor: 1.0}
       - {group: traps,     role: secondary, weight_factor: 0.5}
@@ -164,8 +172,7 @@ exercises:
     name_en: "Face Pulls"
     metric_type: strength
     muscle_group: shoulders
-    equipment: "Kabelzugturm"
-    equipment_id: cable_tower
+    equipment_ids: [cable_tower]
     muscles:
       - {group: shoulders, role: primary,   weight_factor: 1.0}
       - {group: rhomboids, role: secondary, weight_factor: 0.5}
@@ -180,8 +187,7 @@ exercises:
     name_en: "Reverse Fly"
     metric_type: strength
     muscle_group: shoulders
-    equipment: "Kurzhantel"
-    equipment_id: dumbbell_area
+    equipment_ids: [dumbbell_area]
     muscles:
       - {group: shoulders, role: primary,   weight_factor: 1.0}
       - {group: rhomboids, role: secondary, weight_factor: 0.4}
@@ -189,20 +195,20 @@ exercises:
     source: holdstrong-schultern
     notes: "Flachbank oder vorgebeugt im Stand; Arme seitlich bis parallel zum Boden heben."
 
-  # 9) Überkopfdrücken mit Kettlebell (Stabilität + Core)
+  # 9) [KONSOLIDIERT → shoulder_press] Kettlebell-Überkopfdrücken
+  #    war eigene Variante (18.12.), seit M:N-Modell ausgeblendet. ID bleibt
+  #    erhalten, damit alte Historie referenzierbar ist.
   - id: kettlebell_overhead_press
-    name_de: "Kettlebell Überkopfdrücken"
-    name_en: "Kettlebell Overhead Press"
+    name_de: "Kettlebell Überkopfdrücken (konsolidiert)"
+    name_en: "Kettlebell Overhead Press (consolidated)"
     metric_type: strength
     muscle_group: shoulders
-    equipment: "Kettlebell"
-    equipment_id: kettlebell
-    muscles:
-      - {group: shoulders, role: primary,   weight_factor: 1.0}
-      - {group: core,      role: stabilizer, weight_factor: 0.25}
+    equipment_ids: []
+    enabled: false
+    muscles: []
     sort_order: 160
     source: holdstrong-schultern
-    notes: "Einarmig aus Schulterhöhe über den Kopf drücken; Seite wechseln."
+    notes: "Konsolidiert in shoulder_press (M:N, 19.12.2026). Nicht mehr wählbar."
 
   # 10) Kettlebell Swings (explosive Ganzkörperübung)
   #     Der Artikel zählt sie als Schulterübung; physiologisch ist es primär
@@ -212,8 +218,7 @@ exercises:
     name_en: "Kettlebell Swings"
     metric_type: strength
     muscle_group: glutes
-    equipment: "Kettlebell"
-    equipment_id: kettlebell
+    equipment_ids: [kettlebell]
     muscles:
       - {group: glutes,     role: primary,   weight_factor: 1.0}
       - {group: hamstrings, role: secondary, weight_factor: 0.5}
@@ -228,12 +233,11 @@ exercises:
 # Template für künftige Chargen (einkommentieren + anpassen):
 #
 #  - id: Beispiel_übung        # Slug: klein, Unterstriche, stabil!
-#    name_de: "..."
+#    name_de: "..."            # NEUTRAL — ohne Equipment-Bindung!
 #    name_en: "..."
 #    metric_type: strength
 #    muscle_group: shoulders    # primäre Gruppe (Legacy-Feld)
-#    equipment: "..."           # freies Label
-#    equipment_id: cable_tower  # muss im Ziel-Katalog existieren
+#    equipment_ids: [cable_tower, dumbbell_area]  # M:N-Verknüpfung (Katalog-IDs)
 #    muscles:
 #      - {group: ..., role: primary, weight_factor: 1.0}
 #    sort_order: 180

@@ -360,6 +360,7 @@ class HAFitnessStore:
         uses_bodyweight: bool = False,
         bodyweight_factor: float = 1.0,
         doppel_zaehlen: bool = False,
+        equipment_ids: list[str] | None = None,
     ) -> None:
         """Insert one exercise row or reactivate/update if it already exists."""
         await self._hass.async_add_executor_job(
@@ -376,6 +377,7 @@ class HAFitnessStore:
             uses_bodyweight,
             bodyweight_factor,
             doppel_zaehlen,
+            equipment_ids,
         )
 
     async def async_update_exercise(
@@ -1856,7 +1858,36 @@ class HAFitnessStore:
         sql += " ORDER BY enabled DESC, sort_order ASC, name_en COLLATE NOCASE ASC, id ASC"
         with self._connect() as conn:
             rows = conn.execute(sql, params).fetchall()
-            return [_row_to_dict(row) for row in rows if row is not None]
+            result = [_row_to_dict(row) for row in rows if row is not None]
+            self._attach_equipment_links(conn, result)
+            return result
+
+    def _attach_equipment_links(
+        self, conn: sqlite3.Connection, exercise_rows: list[dict[str, Any]]
+    ) -> None:
+        """Attach M:N ``equipment_ids`` lists (in-place) to exercise row dicts."""
+        if not exercise_rows:
+            return
+        ids = [str(row.get("id")) for row in exercise_rows if row.get("id") is not None]
+        if not ids:
+            return
+        placeholders = ",".join("?" for _ in ids)
+        link_rows = conn.execute(
+            f"""
+            SELECT exercise_id, equipment_id
+            FROM exercise_equipment
+            WHERE exercise_id IN ({placeholders})
+            ORDER BY exercise_id ASC, rowid ASC
+            """,
+            ids,
+        ).fetchall()
+        links: dict[str, list[str]] = {}
+        for link_row in link_rows:
+            links.setdefault(str(link_row["exercise_id"]), []).append(
+                str(link_row["equipment_id"])
+            )
+        for row in exercise_rows:
+            row["equipment_ids"] = links.get(str(row.get("id")), [])
 
     def _get_exercise(self, exercise_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
@@ -1872,7 +1903,9 @@ class HAFitnessStore:
             ).fetchone()
             if row is None:
                 return None
-            return _row_to_dict(row)
+            result = _row_to_dict(row)
+            self._attach_equipment_links(conn, [result] if result else [])
+            return result
 
     def _get_exercise_metric_type(self, exercise_id: str) -> str:
         with self._connect() as conn:
@@ -1915,6 +1948,7 @@ class HAFitnessStore:
         uses_bodyweight: bool = False,
         bodyweight_factor: float = 1.0,
         doppel_zaehlen: bool = False,
+        equipment_ids: list[str] | None = None,
     ) -> None:
         resolved_metric_type = _normalize_metric_type(metric_type)
         with self._connect() as conn:
@@ -1954,6 +1988,14 @@ class HAFitnessStore:
                     _isoformat(datetime.now(timezone.utc)),
                 ),
             )
+            # M:N invariant: exercise_equipment links are the source of truth;
+            # the legacy exercises.equipment_id column mirrors the first link.
+            if equipment_ids is not None:
+                self._write_exercise_equipment_links(conn, exercise_id, equipment_ids)
+            elif equipment_id is not None and str(equipment_id).strip():
+                self._write_exercise_equipment_links(
+                    conn, exercise_id, [str(equipment_id).strip()]
+                )
             conn.commit()
 
     def _update_exercise(
@@ -2015,6 +2057,11 @@ class HAFitnessStore:
                 f"UPDATE exercises SET {', '.join(updates)} WHERE id = ?",
                 tuple(params),
             )
+            # Legacy single-equipment writes keep the M:N invariant in sync.
+            if equipment_id is not None and str(equipment_id).strip():
+                self._write_exercise_equipment_links(
+                    conn, exercise_id, [str(equipment_id).strip()]
+                )
             conn.commit()
             return int(cursor.rowcount) > 0
 
@@ -2203,6 +2250,74 @@ class HAFitnessStore:
             ).fetchall()
             return [_row_to_dict(row) for row in rows if row is not None]
 
+    def _write_exercise_equipment_links(
+        self, conn: sqlite3.Connection, exercise_id: str, equipment_ids: list[str]
+    ) -> None:
+        """Replace the M:N equipment links of one exercise (order preserved, deduped).
+
+        Also mirrors the first link into the legacy ``exercises.equipment_id``
+        column (NULL when the link list is empty) so both views stay consistent.
+        """
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for raw in equipment_ids:
+            value = str(raw or "").strip()
+            if value and value not in seen:
+                seen.add(value)
+                normalized.append(value)
+        conn.execute(
+            "DELETE FROM exercise_equipment WHERE exercise_id = ?", (exercise_id,)
+        )
+        now = _isoformat(datetime.now(timezone.utc))
+        for equipment_id in normalized:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO exercise_equipment(exercise_id, equipment_id, created_at)
+                VALUES(?, ?, ?)
+                """,
+                (exercise_id, equipment_id, now),
+            )
+        conn.execute(
+            "UPDATE exercises SET equipment_id = ? WHERE id = ?",
+            (normalized[0] if normalized else None, exercise_id),
+        )
+
+    def _set_exercise_equipment_links(
+        self, exercise_id: str, equipment_ids: list[str]
+    ) -> None:
+        with self._connect() as conn:
+            self._write_exercise_equipment_links(conn, exercise_id, equipment_ids)
+
+    async def async_set_exercise_equipment_links(
+        self, exercise_id: str, equipment_ids: list[str]
+    ) -> None:
+        """Replace the M:N equipment links of one exercise."""
+        await self._hass.async_add_executor_job(
+            self._set_exercise_equipment_links, exercise_id, list(equipment_ids)
+        )
+
+    def _get_all_exercise_equipment_links(self) -> dict[str, list[str]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT exercise_id, equipment_id
+                FROM exercise_equipment
+                ORDER BY exercise_id ASC, rowid ASC
+                """
+            ).fetchall()
+        links: dict[str, list[str]] = {}
+        for row in rows:
+            links.setdefault(str(row["exercise_id"]), []).append(
+                str(row["equipment_id"])
+            )
+        return links
+
+    async def async_get_exercise_equipment_links(self) -> dict[str, list[str]]:
+        """Return all M:N exercise->equipment links as {exercise_id: [equipment_ids]}."""
+        return await self._hass.async_add_executor_job(
+            self._get_all_exercise_equipment_links
+        )
+
     def _assign_exercise_to_equipment(self, exercise_id: str, equipment_id: str | None) -> bool:
         with self._connect() as conn:
             cursor = conn.execute(
@@ -2224,8 +2339,12 @@ class HAFitnessStore:
         if enabled_only:
             filters.append("enabled = 1")
         if equipment_id is not None:
-            filters.append("equipment_id = ?")
-            params = (equipment_id,)
+            # M:N: link table is the source of truth; legacy column kept as safety net.
+            filters.append(
+                "(id IN (SELECT exercise_id FROM exercise_equipment WHERE equipment_id = ?)"
+                " OR equipment_id = ?)"
+            )
+            params = (equipment_id, equipment_id)
         if filters:
             sql += " WHERE " + " AND ".join(filters)
         sql += " ORDER BY sort_order ASC, name_en COLLATE NOCASE ASC, id ASC"
@@ -4547,6 +4666,25 @@ class HAFitnessStore:
     def _resolve_equipment_for_exercise(
         self, conn: sqlite3.Connection, exercise_id: str
     ) -> str | None:
+        """Resolve the default equipment for one exercise (M:N-aware).
+
+        Exactly one link -> that id; several links -> None (ambiguous, never
+        guess); no links -> legacy single column fallback.
+        """
+        rows = conn.execute(
+            """
+            SELECT equipment_id
+            FROM exercise_equipment
+            WHERE exercise_id = ?
+            ORDER BY rowid ASC
+            """,
+            (exercise_id,),
+        ).fetchall()
+        ids = [str(row["equipment_id"]).strip() for row in rows if str(row["equipment_id"]).strip()]
+        if len(ids) == 1:
+            return ids[0]
+        if len(ids) > 1:
+            return None
         row = conn.execute(
             """
             SELECT equipment_id

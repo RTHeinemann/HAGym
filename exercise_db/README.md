@@ -9,6 +9,22 @@ exercise_db/
 └── import_exercise_db.py   ← Importer (YAML → HA-Instanz, idempotent)
 ```
 
+## Datenmodell (M:N, seit db_version 2 — Lucas-Entscheidung 18./19.12.2026)
+
+**Übung = schlankes Bewegungsmuster** (neutraler Name, z. B. „Schulterdrücken“).
+**Equipment = eigene Dimension.** Eine Übung ist mit allen logisch passenden
+Equipment verknüpft (M:N über `exercise_equipment` in der Integration). Es gibt
+**keine** Equipment-Varianten-Übungen („Bizepscurls mit SZ-Stange“ usw.) —
+sonst fragmentieren Historie, PRs und Statistik über Varianten.
+
+Die Equipment-Auswahl in der App filtert die logisch passenden Übungen; die
+Historie einer Übung bleibt **eine** ID, Equipment wird pro Satz in
+`set_logs.equipment_id` mitgeführt.
+
+Auflösungs-Policy (single-value, z. B. save_set ohne Equipment-Angabe):
+genau **eine** Verknüpfung → diese; **mehrere** → `None` (bewusst nicht raten;
+geräuschvolle Warnung im Log); **keine** → Legacy-Spalten-Fallback.
+
 ## Import
 
 ```bash
@@ -29,7 +45,10 @@ python3 scripts/import_exercise_db.py \
 
 Der Import ist **idempotent** (Upsert über `ha_fitness.add_exercise`):
 bekannte IDs werden aktualisiert, neue angelegt. Muskel-Zuordnungen
-(`assign_muscle_group_to_exercise`) werden pro Übung gesetzt.
+(`assign_muscle_group_to_exercise`) werden pro Übung gesetzt. Die M:N-Equipment-
+Verknüpfung reist als `equipment_ids`-Liste im `add_exercise`-Call mit; unbekannte
+Equipment-IDs werden herausgefiltert und im Abschlussbericht gemeldet (der nächste
+Import nach deren Anlage vervollständigt die Links).
 
 ## Chargen ergänzen (z. B. Rücken-Übungen von einer anderen Seite)
 
@@ -43,13 +62,18 @@ bekannte IDs werden aktualisiert, neue angelegt. Muskel-Zuordnungen
 | Feld | Pflicht | Bedeutung |
 |---|---|---|
 | `id` | ja | stabiler Slug (klein, Unterstriche) — **unveränderlich**, Historie hängt daran |
-| `name_de` / `name_en` | ja | Anzeigename(n) |
+| `name_de` / `name_en` | ja | Anzeigename(n) — **neutral, ohne Equipment-Bindung!** |
 | `metric_type` | nein | strength (Default) \| bodyweight \| duration \| distance \| cardio \| hold \| custom |
 | `muscle_group` | nein | primäre Gruppe (Legacy-Einzelfeld) |
-| `equipment` / `equipment_id` | nein | Label + Katalog-ID des Equipment |
+| `equipment_ids` | nein | **M:N-Liste** von Equipment-Katalog-IDs, für die die Übung logisch passt (z. B. `[langhantel, dumbbell_area, kettlebell]`) |
+| `enabled` | nein | `false` = im Katalog ausgeblendet (konsolidierte Varianten, z. B. `dumbbell_shoulder_press`) |
 | `muscles` | nein | Liste `{group, role, weight_factor}`; role = primary/secondary/stabilizer |
 | `sort_order` | nein | Reihenfolge in der Übungsauswahl |
 | `source` / `notes` | nein | Provenienz (wird nicht importiert) |
+
+Verknüpfungen **bestehender** Übungen nachträglich ändern (ohne DB-Import):
+Service `ha_fitness.assign_exercise_equipment` (ersetzt die M:N-Links einer Übung;
+unbekannte Referenzen werfen einen Fehler, leere Liste entfernt alle).
 
 ## Equipment-Fallstricke
 
@@ -61,7 +85,11 @@ bekannte IDs werden aktualisiert, neue angelegt. Muskel-Zuordnungen
 - Equipment-IDs sind wie Übungs-IDs stabil; der Import ist ein Upsert — die DB ist
   die Wahrheit, manuelle UI-Änderungen werden beim nächsten Import überschrieben.
 - `szstange` existiert nur auf LIVE (Lucas-Anlage) und wird von keiner DB-Übung
-  referenziert — daher nicht in der DB deklariert.
+  referenziert — daher nicht in der DB deklariert. (Bizepscurls-Charge wird es
+  bekommen — dann als M:N-Link von `bicep_curl`, nicht als Variante.)
+- **Konsolidierte Varianten** (`dumbbell_shoulder_press`, `kettlebell_overhead_press`:
+  `enabled: false`, IDs bleiben erhalten) sind seit 19.12.2026 in `shoulder_press`
+  aufgesogen — deren `equipment_ids` sind leer, sie sind nicht mehr wählbar.
 
 ## Abgrenzung
 

@@ -206,10 +206,16 @@ add_exercise:
         text:
     equipment_id:
       name: Equipment ID
-      description: Optional equipment catalog id mapping (e.g. cable_tower).
+      description: Optional equipment catalog id mapping (e.g. cable_tower). Legacy single-equipment field; mirrors into the first M:N link.
       required: false
       selector:
         text:
+    equipment_ids:
+      name: Equipment IDs
+      description: Optional M:N list of equipment catalog ids (or display names) this exercise is offered for (e.g. [langhantel, dumbbell_area]). Replaces existing links when provided.
+      required: false
+      selector:
+        object:
     metric_type:
       name: Metric Type
       description: Optional exercise metric type (strength, bodyweight, duration, distance, cardio, hold, custom).
@@ -248,6 +254,24 @@ add_exercise:
       default: false
       selector:
         boolean:
+
+assign_exercise_equipment:
+  name: Assign Exercise Equipment
+  description: Replaces the M:N equipment links of one exercise. Exercises stay slim movement patterns; equipment is a separate dimension (e.g. shoulder_press linked to langhantel, dumbbell_area, kettlebell).
+  fields:
+    exercise_id:
+      name: Exercise ID
+      description: Existing exercise ID whose equipment links are replaced.
+      required: true
+      selector:
+        text:
+    equipment_ids:
+      name: Equipment IDs
+      description: List of equipment catalog ids (or display names) to link. Unknown references fail loudly. Empty list removes all links.
+      required: true
+      default: []
+      selector:
+        object:
 
 update_exercise:
   name: Update Exercise

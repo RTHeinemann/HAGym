@@ -1213,6 +1213,10 @@
           "description": "Optional source of the entry."
         }
       }
+    },
+    "assign_exercise_equipment": {
+      "name": "Assign Exercise Equipment",
+      "description": "Replaces the M:N equipment links of one exercise. Exercises stay slim movement patterns; equipment is a separate dimension. Unknown references fail loudly; an empty list removes all links."
     }
   },
   "exceptions": {

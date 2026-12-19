@@ -938,10 +938,19 @@ class HAFitnessEquipmentCatalogSensor(_HAFitnessSensorBase):
         disabled_rows = [row for row in rows if not row["enabled"]]
         exercise_mapping: dict[str, list[str]] = {}
         for exercise in self._coordinator.exercises:
-            equipment_id = str(exercise.get("equipment_id") or "")
-            if not equipment_id:
-                continue
-            exercise_mapping.setdefault(equipment_id, []).append(str(exercise.get("id") or ""))
+            linked = [
+                str(item)
+                for item in (exercise.get("equipment_ids") or [])
+                if str(item).strip()
+            ]
+            if not linked:
+                legacy = str(exercise.get("equipment_id") or "").strip()
+                if legacy:
+                    linked = [legacy]
+            for equipment_id in linked:
+                exercise_mapping.setdefault(equipment_id, []).append(
+                    str(exercise.get("id") or "")
+                )
         return {
             "equipment": rows,
             "enabled_equipment": enabled_rows,

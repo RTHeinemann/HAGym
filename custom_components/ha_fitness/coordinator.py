@@ -2332,8 +2332,27 @@ class HAFitnessCoordinator:
         uses_bodyweight: bool = False,
         bodyweight_factor: float = 1.0,
         doppel_zaehlen: bool = False,
+        equipment_ids: list[str] | None = None,
     ) -> None:
         """Add one exercise and refresh runtime exercise/stat caches."""
+        resolved_equipment_ids: list[str] | None = None
+        if equipment_ids is not None:
+            resolved: list[str] = []
+            unknown: list[str] = []
+            for raw in equipment_ids:
+                ref = str(raw or "").strip()
+                if not ref:
+                    continue
+                resolved_id = self.equipment_id_from_input(ref)
+                if resolved_id is None:
+                    unknown.append(ref)
+                elif resolved_id not in resolved:
+                    resolved.append(resolved_id)
+            if unknown:
+                raise HomeAssistantError(
+                    "Unknown equipment reference(s): " + ", ".join(sorted(set(unknown)))
+                )
+            resolved_equipment_ids = resolved
         await self._store.async_add_exercise(
             exercise_id=exercise_id,
             name_en=name_en,
@@ -2347,11 +2366,46 @@ class HAFitnessCoordinator:
             uses_bodyweight=uses_bodyweight,
             bodyweight_factor=bodyweight_factor,
             doppel_zaehlen=doppel_zaehlen,
+            equipment_ids=resolved_equipment_ids,
         )
         await self.async_refresh_exercises(notify=False)
         await self.async_refresh_statistics(notify=False)
         self._notify_listeners()
         await self._notify_entity_adder(exercise_id)
+
+    async def async_set_exercise_equipment_links(
+        self, exercise_id: str, equipment_refs: list[str]
+    ) -> list[str]:
+        """Replace the M:N equipment links of one exercise.
+
+        ``equipment_refs`` may contain catalog ids or display names; unknown
+        references raise (never guess). Returns the resolved equipment ids.
+        """
+        exercise_id = str(exercise_id or "").strip().lower()
+        if not exercise_id:
+            raise HomeAssistantError("exercise_id must not be empty.")
+        if exercise_id not in self._exercise_by_id:
+            raise HomeAssistantError(f"Unknown exercise '{exercise_id}'.")
+        resolved: list[str] = []
+        unknown: list[str] = []
+        for raw in equipment_refs:
+            ref = str(raw or "").strip()
+            if not ref:
+                continue
+            resolved_id = self.equipment_id_from_input(ref)
+            if resolved_id is None:
+                unknown.append(ref)
+                continue
+            if resolved_id not in resolved:
+                resolved.append(resolved_id)
+        if unknown:
+            raise HomeAssistantError(
+                "Unknown equipment reference(s): " + ", ".join(sorted(set(unknown)))
+            )
+        await self._store.async_set_exercise_equipment_links(exercise_id, resolved)
+        await self.async_refresh_exercises(notify=False)
+        self._notify_listeners()
+        return resolved
 
     async def async_update_exercise(
         self,
@@ -2705,11 +2759,21 @@ class HAFitnessCoordinator:
         return None
 
     def get_equipment_for_exercise(self, exercise_id: str | None) -> str | None:
-        """Return mapped equipment id for one exercise."""
+        """Return the default equipment id for one exercise (M:N-aware).
+
+        Exactly one linked equipment -> that id. Several links -> None
+        (ambiguous on purpose: never guess; pass equipment explicitly or
+        select active equipment). No links -> legacy single column fallback.
+        """
         if not exercise_id:
             return None
         row = self._exercise_by_id.get(exercise_id)
         if row is None:
+            return None
+        ids = [str(item) for item in (row.get("equipment_ids") or []) if str(item).strip()]
+        if len(ids) == 1:
+            return ids[0]
+        if len(ids) > 1:
             return None
         equipment_id = row.get("equipment_id")
         if equipment_id is None:
@@ -2717,12 +2781,29 @@ class HAFitnessCoordinator:
         normalized = str(equipment_id).strip()
         return normalized if normalized else None
 
+    def exercise_equipment_ids(self, exercise_id: str | None) -> list[str]:
+        """Return all M:N linked equipment ids for one exercise (order preserved)."""
+        if not exercise_id:
+            return []
+        row = self._exercise_by_id.get(exercise_id)
+        if row is None:
+            return []
+        return [str(item) for item in (row.get("equipment_ids") or []) if str(item).strip()]
+
+    @staticmethod
+    def _row_matches_equipment(row: dict[str, Any], equipment_id: str) -> bool:
+        """M:N match: exercise row is offered for an equipment when linked to it."""
+        ids = [str(item) for item in (row.get("equipment_ids") or []) if str(item).strip()]
+        if ids:
+            return equipment_id in ids
+        return str(row.get("equipment_id") or "") == equipment_id
+
     def get_exercises_for_equipment(self, equipment_id: str | None) -> list[dict[str, Any]]:
-        """Return cached enabled exercises filtered by equipment id."""
+        """Return cached enabled exercises linked to equipment id (M:N)."""
         rows = [row for row in self._exercises if int(row.get("enabled", 1)) == 1]
         if equipment_id is None:
             return rows
-        return [row for row in rows if str(row.get("equipment_id") or "") == equipment_id]
+        return [row for row in rows if self._row_matches_equipment(row, equipment_id)]
 
     async def async_get_muscle_groups_for_exercise(
         self, exercise_id: str
@@ -2805,10 +2886,11 @@ class HAFitnessCoordinator:
         self._exercise_display_to_id = {}
         enabled_rows = [row for row in self._exercises if int(row.get("enabled", 1)) == 1]
         if self._active_equipment_id is not None:
+            active_equipment_id = self._active_equipment_id
             enabled_rows = [
                 row
                 for row in enabled_rows
-                if str(row.get("equipment_id") or "") == self._active_equipment_id
+                if self._row_matches_equipment(row, active_equipment_id)
             ]
         enabled_rows.sort(
             key=lambda row: (
@@ -4250,6 +4332,12 @@ class HAFitnessCoordinator:
         )
         if resolved_equipment_id == IDLE_EQUIPMENT_ID:
             resolved_equipment_id = None
+        if resolved_equipment_id is None and len(self.exercise_equipment_ids(exercise_id)) > 1:
+            _LOGGER.warning(
+                "HAGym save_set: exercise '%s' is linked to multiple equipment but no "
+                "equipment was selected — logging without equipment",
+                exercise_id,
+            )
         try:
             set_id = await self._store.async_save_set(
                 user_id=user_id,

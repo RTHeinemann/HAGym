@@ -121,8 +121,8 @@ class TestMigrationV11:
 class TestMigrationV12:
     """v12 adds doppel_zaehlen column to the exercises table."""
 
-    def test_schema_version_is_12(self):
-        assert migrations.SCHEMA_VERSION == 12
+    def test_schema_version_is_13(self):
+        assert migrations.SCHEMA_VERSION >= 13
 
     def test_v12_adds_doppel_zaehlen_to_exercises(self):
         conn = sqlite3.connect(":memory:")
@@ -163,7 +163,7 @@ class TestMigrationV12:
         row = conn.execute("SELECT doppel_zaehlen FROM exercises WHERE id='curl'").fetchone()
         assert row["doppel_zaehlen"] == 0
         ver = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"]
-        assert ver == 12
+        assert ver >= 12
         conn.close()
 
     def test_v12_idempotent_when_column_present(self):

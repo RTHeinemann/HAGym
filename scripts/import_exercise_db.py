@@ -74,6 +74,10 @@ def validate(data: dict) -> list[str]:
             errors.append(f"{where} ({ex_id}): name_en fehlt (Pflicht)")
         if not str(ex.get("name_de", "")).strip():
             errors.append(f"{where} ({ex_id}): name_de fehlt")
+        if "equipment_ids" in ex:
+            raw = ex.get("equipment_ids")
+            if not isinstance(raw, list) or any(not isinstance(e, str) or not e.strip() for e in raw):
+                errors.append(f"{where} ({ex_id}): equipment_ids muss eine Liste nicht-leerer Strings sein")
         mt = str(ex.get("metric_type", "strength")).strip()
         if mt not in METRIC_TYPES:
             errors.append(f"{where} ({ex_id}): metric_type '{mt}' ungültig")
@@ -110,6 +114,9 @@ class HaClient:
             raise SystemExit(f"Verbindung zu {url} fehlgeschlagen: {err.reason}") from err
 
     def call_service(self, domain: str, service: str, data: dict) -> tuple[bool, str]:
+        # Explizite None-Felder entfernen: HA-Service-Schemas (cv.string & Co.)
+        # lehnen null ab (400) — optionale Felder müssen fehlen, nicht null sein.
+        data = {k: v for k, v in data.items() if v is not None}
         status, body = self._request("POST", f"/api/services/{domain}/{service}", data)
         if status == 200:
             return True, ""
@@ -225,12 +232,28 @@ def main() -> int:
     fail_count = 0
     for ex in exercises:
         ex_id = str(ex["id"]).strip()
-        eq_id = str(ex.get("equipment_id") or "").strip() or None
-        if eq_id and eq_id not in known_equipment and known_equipment:
-            missing_equipment.setdefault(eq_id, []).append(ex_id)
+        # M:N: equipment_ids-Liste (neu) mit Fallback auf altes Einzel-Feld.
+        raw_eq = ex.get("equipment_ids")
+        if raw_eq is None:
+            single = str(ex.get("equipment_id") or "").strip()
+            eq_ids = [single] if single else []
+        else:
+            if isinstance(raw_eq, str):
+                raw_eq = [raw_eq]
+            eq_ids: list[str] = []
+            for e in raw_eq:
+                val = str(e).strip()
+                if val and val not in eq_ids:
+                    eq_ids.append(val)
+        for eq_id in eq_ids:
+            if eq_id not in known_equipment and known_equipment:
+                missing_equipment.setdefault(eq_id, []).append(ex_id)
+        # Unbekanntes Equipment wird herausgefiltert (sichtbar im Abschlussbericht);
+        # der nächste Import nach Anlage des Equipment vervollständigt die Links.
+        known_eq_ids = [e for e in eq_ids if not known_equipment or e in known_equipment]
 
         if args.dry_run:
-            log(f"  [dry-run] würde importieren: {ex_id} ({ex.get('name_de')}) → equipment_id={eq_id}")
+            log(f"  [dry-run] würde importieren: {ex_id} ({ex.get('name_de')}) → equipment_ids={known_eq_ids or '—'}")
             ok_count += 1
             continue
 
@@ -240,7 +263,8 @@ def main() -> int:
             "name_de": str(ex.get("name_de") or ex.get("name_en") or ex_id),
             "muscle_group": str(ex.get("muscle_group") or "") or None,
             "equipment": str(ex.get("equipment") or "") or None,
-            "equipment_id": eq_id,
+            "equipment_id": known_eq_ids[0] if known_eq_ids else None,
+            "equipment_ids": known_eq_ids,
             "metric_type": str(ex.get("metric_type") or "strength"),
             "enabled": bool(ex.get("enabled", True)),
             "sort_order": int(ex.get("sort_order", 100)),

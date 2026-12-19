@@ -15,7 +15,7 @@ from .const import (
     LEGACY_USER_NAME,
 )
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 
 def apply_migrations(conn: sqlite3.Connection) -> None:
@@ -74,6 +74,9 @@ def apply_migrations(conn: sqlite3.Connection) -> None:
 
     if current_version < 12:
         _apply_v12(conn)
+
+    if current_version < 13:
+        _apply_v13(conn)
 
 
 def _apply_v1(conn: sqlite3.Connection) -> None:
@@ -733,4 +736,52 @@ def _apply_v12(conn: sqlite3.Connection) -> None:
     conn.execute(
         "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
         (12, now),
+    )
+
+
+def _apply_v13(conn: sqlite3.Connection) -> None:
+    """Add M:N link table exercise_equipment (exercise <-> equipment).
+
+    Exercises stay slim movement patterns ("Schulterdrücken"); equipment is a
+    separate dimension linked M:N — same pattern as exercise_muscle_groups.
+    The legacy single ``exercises.equipment_id`` column is kept as a primary
+    mirror (first link) for backwards compatibility; the link table is the
+    source of truth. Existing single assignments are backfilled as links.
+    """
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS exercise_equipment (
+            exercise_id TEXT NOT NULL,
+            equipment_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (exercise_id, equipment_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_exercise_equipment_equipment_id
+            ON exercise_equipment(equipment_id);
+        """
+    )
+
+    # Backfill: every exercise with a legacy equipment_id gets exactly one link.
+    # Guarded like v12 so partial-DB fixtures (missing exercises/equipment_id)
+    # migrate without errors.
+    _table_exists_sql = (
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='exercises'"
+    )
+    if conn.execute(_table_exists_sql).fetchone() is not None:
+        if _column_exists(conn, "exercises", "equipment_id"):
+            now = datetime.now(timezone.utc).isoformat()
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO exercise_equipment(exercise_id, equipment_id, created_at)
+                SELECT id, TRIM(equipment_id), ?
+                FROM exercises
+                WHERE equipment_id IS NOT NULL AND TRIM(equipment_id) != ''
+                """,
+                (now,),
+            )
+
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
+        (13, now),
     )
