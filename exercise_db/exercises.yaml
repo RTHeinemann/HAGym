@@ -42,7 +42,7 @@
 # ============================================================================
 
 meta:
-  db_version: 2
+  db_version: 3
   updated: "2026-12-19"
   maintainer: "Jarvis"
   sources:
@@ -50,15 +50,82 @@ meta:
       url: "https://www.holdstrong.de/die-zehn-besten-uebungen-fuer-staerkere-und-definierte-schultern-fuer-maenner/"
       title: "Die zehn besten Übungen für stärkere und definierte Schultern für Männer"
       fetched: "2026-12-18"
+    - key: live-sync
+      url: "http://192.168.178.2:8123"
+      title: "LIVE-Katalog-Abgleich PROD (192.168.178.2) — 14 zusätzlich registrierte Übungen + 10 Equipment, snapshot 19.12.2026"
+      fetched: "2026-12-19"
 
 # Neue Muskelgruppen, die noch nicht im Katalog sind (Import legt sie an).
-# Aktuell leer: alle folgenden Gruppen existieren bereits (const.py DEFAULT_MUSCLE_GROUPS).
+# LIVE-Abgleich 19.12.: PROD hat 19 Muskelgruppen — identisch mit const.py
+# DEFAULT_MUSCLE_GROUPS (chest, back, shoulders, biceps, triceps, forearms,
+# quadriceps, hamstrings, glutes, calves, core, abs, obliques, erector_spinae,
+# traps, lats, rhomboids, adductors, abductors). Nichts zu ergänzen.
 muscle_groups: []
 
 # Equipment-Typen, die der Katalog enthalten soll (Import legt fehlende per
 # add_equipment-Service an; auf Ziel-Instanzen ohne den neuen Service-Commit
 # → Warnung + UI-Hinweis).
 equipment:
+  # --- Code-Defaults (const.py DEFAULT_EQUIPMENT, Seed auf jeder Instanz) ---
+  - id: bench_station
+    name_de: "Bankdrückstation"
+    name_en: "Bench Station"
+    icon: "mdi:bench"
+    sort_order: 10
+    note: "Code-Default; LIVE-Stand 19.12. gespiegelt."
+  - id: cable_tower
+    name_de: "Kabelzugturm"
+    name_en: "Cable Tower"
+    icon: "mdi:pulley"
+    sort_order: 20
+    note: "Code-Default; LIVE-Stand gespiegelt."
+  - id: squat_rack
+    name_de: "Kniebeugenständer"
+    name_en: "Squat Rack"
+    icon: "mdi:weight-lifter"
+    sort_order: 30
+    note: "Code-Default; LIVE-Stand gespiegelt."
+  - id: dumbbell_area
+    name_de: "Kurzhantel"
+    name_en: "Dumbbell Area"
+    icon: "mdi:dumbbell"
+    sort_order: 40
+    note: "Code-Default (Name dort 'Kurzhantelbereich'); LIVE zeigt 'Kurzhantel' — LIVE-Stand gespiegelt."
+  - id: rowing_station
+    name_de: "Ruderstation"
+    name_en: "Row Station"
+    icon: "mdi:rowing"
+    sort_order: 50
+    note: "Code-Default; LIVE-Stand gespiegelt."
+  # --- Nur auf LIVE registriert (19.12.-Abgleich) ---
+  - id: leg_curl_machine
+    name_de: "Beinbeuger Maschine"
+    name_en: "leg curl machine"
+    icon: "mdi:dumbbell"
+    sort_order: 100
+    note: "Nur LIVE (seit 21.07.2026); DEV hat es nicht — Import legt es an."
+  - id: leg_extension_machine
+    name_de: "Beinstrecker Maschine"
+    name_en: "leg extension machine"
+    icon: "mdi:dumbbell"
+    sort_order: 100
+    note: "Nur LIVE (seit 21.07.2026); Import legt es an."
+  - id: fitness_bands
+    name_de: "Fitnessbänder"
+    name_en: "Fitnessbänder"
+    sort_order: 100
+    note: "Nur LIVE (seit 26.05.2026); kein Icon auf LIVE."
+  - id: no_equipment
+    name_de: "kein Equipment"
+    name_en: "kein Equipment"
+    sort_order: 100
+    note: "Nur LIVE (seit 28.05.2026); kein Icon auf LIVE."
+  - id: szstange
+    name_de: "SZ-Stange"
+    name_en: "SZ-Stange"
+    sort_order: 100
+    note: "Nur LIVE (seit 13.06.2026); kein Icon auf LIVE."
+  # --- Übungsdatenbank-Eigenstände (18.12.) ---
   - id: kettlebell
     name_de: "Kettlebell"
     name_en: "Kettlebell"
@@ -228,6 +295,224 @@ exercises:
     sort_order: 170
     source: holdstrong-schultern
     notes: "Hüftbreit; explosiv nach vorne auf Schulterhöhe schwungvoll heben (Hip-Hinge, kein Squat!)."
+
+  # ============================================================================
+  # LIVE-ABGLEICH 19.12.2026 (source: live-sync)
+  # Diese 14 Übungen waren nur auf LIVE (PROD 192.168.178.2) registriert und
+  # fehlten in dieser DB. Gespiegelt aus sensor.hafitness_ubungskatalog /
+  # sensor.hafitness_equipment_katalog (Stand 19.12.2026), damit LIVE und Repo
+  # denselben Katalogstand haben. IDs/Namen/Felder = LIVE-Iststand.
+  # ============================================================================
+
+  # --- Default-Seeds der Integration (seit 25.05. auf LIVE). Muscle-Mappings
+  #     stammen aus const.py DEFAULT_EXERCISE_MUSCLE_GROUP_MAP (identisch zu
+  #     LIVE). equipment_ids = LIVE-Iststand (Legacy equipment_id gespiegelt;
+  #     teils abweichend von const.py DEFAULT_EXERCISE_EQUIPMENT_MAP — s. Notes).
+
+  # 11) Bankdrücken (LIVE equipment_id: dumbbell_area — const.py-Default wäre
+  #     bench_station; LIVE-Iststand wird gespiegelt)
+  - id: bench_press
+    name_de: "Bankdrücken"
+    name_en: "Bench Press"
+    metric_type: strength
+    muscle_group: chest
+    equipment_ids: [dumbbell_area]
+    muscles:
+      - {group: chest,     role: primary,   weight_factor: 1.0}
+      - {group: triceps,   role: secondary, weight_factor: 0.5}
+      - {group: shoulders, role: secondary, weight_factor: 0.35}
+    sort_order: 10
+    source: live-sync
+    notes: "LIVE-Default-Seed (25.05.). Legacy equipment_id dumbbell_area gespiegelt (const.py-Default: bench_station)."
+
+  # 12) Kniebeuge (LIVE muscle_group-Label: 'legs' — kein eigener Katalogeintrag,
+  #     nur Legacy-Label; echte Mappings über muscles-Liste)
+  - id: squat
+    name_de: "Kniebeuge"
+    name_en: "Squat"
+    metric_type: strength
+    muscle_group: legs
+    equipment_ids: [no_equipment]
+    muscles:
+      - {group: quadriceps,      role: primary,    weight_factor: 1.0}
+      - {group: glutes,          role: primary,    weight_factor: 0.8}
+      - {group: hamstrings,      role: secondary,  weight_factor: 0.5}
+      - {group: core,            role: stabilizer, weight_factor: 0.25}
+      - {group: erector_spinae, role: stabilizer, weight_factor: 0.25}
+    sort_order: 20
+    source: live-sync
+    notes: "LIVE-Default-Seed. Legacy-Label 'legs' gespiegelt; equipment no_equipment (const.py-Default: squat_rack)."
+
+  # 13) Kreuzheben (LIVE muscle_group-Label: 'posterior_chain' — nur Legacy-Label)
+  - id: deadlift
+    name_de: "Kreuzheben"
+    name_en: "Deadlift"
+    metric_type: strength
+    muscle_group: posterior_chain
+    equipment_ids: [langhantel]
+    muscles:
+      - {group: glutes,          role: primary,   weight_factor: 1.0}
+      - {group: hamstrings,      role: primary,   weight_factor: 0.8}
+      - {group: erector_spinae, role: primary,   weight_factor: 0.8}
+      - {group: traps,           role: secondary, weight_factor: 0.35}
+      - {group: forearms,        role: secondary, weight_factor: 0.25}
+      - {group: quadriceps,      role: secondary, weight_factor: 0.35}
+    sort_order: 30
+    source: live-sync
+    notes: "LIVE-Default-Seed. Legacy-Label 'posterior_chain' gespiegelt; equipment langhantel (const.py-Default: squat_rack)."
+
+  # 14) Rudern
+  - id: row
+    name_de: "Rudern"
+    name_en: "Row"
+    metric_type: strength
+    muscle_group: back
+    equipment_ids: [cable_tower]
+    muscles:
+      - {group: lats,       role: primary,   weight_factor: 0.8}
+      - {group: rhomboids,  role: primary,   weight_factor: 0.8}
+      - {group: traps,       role: secondary, weight_factor: 0.5}
+      - {group: biceps,     role: secondary, weight_factor: 0.5}
+      - {group: shoulders,  role: secondary, weight_factor: 0.3}
+    sort_order: 50
+    source: live-sync
+    notes: "LIVE-Default-Seed. equipment cable_tower (const.py-Default: rowing_station — LIVE-Iststand gespiegelt)."
+
+  # 15) Latzug
+  - id: lat_pulldown
+    name_de: "Latzug"
+    name_en: "Lat Pulldown"
+    metric_type: strength
+    muscle_group: back
+    equipment_ids: [cable_tower]
+    muscles:
+      - {group: lats,      role: primary,   weight_factor: 1.0}
+      - {group: biceps,    role: secondary, weight_factor: 0.5}
+      - {group: rhomboids, role: secondary, weight_factor: 0.4}
+      - {group: traps,      role: secondary, weight_factor: 0.3}
+    sort_order: 60
+    source: live-sync
+    notes: "LIVE-Default-Seed."
+
+  # 16) Bizepscurls
+  - id: bicep_curl
+    name_de: "Bizepscurls"
+    name_en: "Bicep Curl"
+    metric_type: strength
+    muscle_group: biceps
+    equipment_ids: [cable_tower]
+    muscles:
+      - {group: biceps,   role: primary,   weight_factor: 1.0}
+      - {group: forearms, role: secondary, weight_factor: 0.25}
+    sort_order: 70
+    source: live-sync
+    notes: "LIVE-Default-Seed. equipment cable_tower (const.py-Default: dumbbell_area — LIVE-Iststand gespiegelt)."
+
+  # 17) Trizepsdrücken (Kabelzug)
+  - id: tricep_pushdown
+    name_de: "Trizepsdrücken"
+    name_en: "Tricep Pushdown"
+    metric_type: strength
+    muscle_group: triceps
+    equipment_ids: [cable_tower]
+    muscles:
+      - {group: triceps,  role: primary,    weight_factor: 1.0}
+      - {group: forearms, role: stabilizer, weight_factor: 0.15}
+    sort_order: 80
+    source: live-sync
+    notes: "LIVE-Default-Seed."
+
+  # --- Manuell auf LIVE angelegte Übungen (Lucas, via UI/Dashboard).
+  #     Die LIVE-Mapping-Tabelle (Roles/Weight-Faktoren) ist per HA-API nicht
+  #     einsehbar — daher muscles: [] (keine erfundenen Mappings); Legacy-
+  #     muscle_group-Label ist gespiegelt. Reale Mappings ggf. nachtragen via
+  #     assign_muscle_group_to_exercise (Import ist additiv, löscht nicht).
+
+  # 18) Butterfly (LIVE seit 26.05.)
+  - id: butterfly
+    name_de: "Butterfly"
+    name_en: "butterfly"
+    metric_type: strength
+    muscle_group: chest
+    equipment_ids: [dumbbell_area]
+    muscles: []
+    sort_order: 100
+    source: live-sync
+    notes: "Nur LIVE (26.05.). Mapping s. Abschnitts-Kommentar."
+
+  # 19) Beinbeugen (LIVE seit 21.07.; Equipment leg_curl_machine neu auf DEV/Repo)
+  - id: leg_curls
+    name_de: "Beinbeugen"
+    name_en: "leg curls"
+    metric_type: strength
+    muscle_group: legs
+    equipment_ids: [leg_curl_machine]
+    muscles: []
+    sort_order: 100
+    source: live-sync
+    notes: "Nur LIVE (21.07.). Legacy-Label 'legs'. Mapping s. Abschnitts-Kommentar."
+
+  # 20) Beinstrecken (LIVE seit 21.07.; Equipment leg_extension_machine neu)
+  - id: leg_extensions
+    name_de: "Beinstrecken"
+    name_en: "leg extensions"
+    metric_type: strength
+    muscle_group: legs
+    equipment_ids: [leg_extension_machine]
+    muscles: []
+    sort_order: 100
+    source: live-sync
+    notes: "Nur LIVE (21.07.). Legacy-Label 'legs'. Mapping s. Abschnitts-Kommentar."
+
+  # 21) Trizepsdrücken Überkopf (LIVE seit 22.08.)
+  - id: overhead_triceps_extension
+    name_de: "Trizepsdrücken Überkopf"
+    name_en: "Overhead triceps extension"
+    metric_type: strength
+    muscle_group: triceps
+    equipment_ids: [cable_tower]
+    muscles: []
+    sort_order: 100
+    source: live-sync
+    notes: "Nur LIVE (22.08.). Mapping s. Abschnitts-Kommentar."
+
+  # 22) Plank (LIVE seit 27.05.; metric_type=hold — kein strength!)
+  - id: plank
+    name_de: "Plank"
+    name_en: "plank"
+    metric_type: hold
+    muscle_group: core
+    equipment_ids: [no_equipment]
+    muscles: []
+    sort_order: 100
+    source: live-sync
+    notes: "Nur LIVE (27.05.). metric_type hold. Mapping s. Abschnitts-Kommentar."
+
+  # 23) Liegestütze (LIVE seit 22.08.)
+  - id: push_ups
+    name_de: "Liegestütze"
+    name_en: "Push Ups"
+    metric_type: strength
+    muscle_group: chest
+    equipment_ids: [no_equipment]
+    muscles: []
+    sort_order: 100
+    source: live-sync
+    notes: "Nur LIVE (22.08.). Mapping s. Abschnitts-Kommentar."
+
+  # 24) Reverse Butterfly (LIVE seit 27.08.; LIVE-Statistik zeigt Mapping auf
+  #     'obliques' — physiologisch unplausibel, vermutlich UI-Verglasserei;
+  #     nicht gespiegelt, s. Report an Lucas)
+  - id: reverse_butterfly
+    name_de: "Reverse Butterfly"
+    name_en: "Reverse Butterfly"
+    metric_type: strength
+    muscle_group: back
+    equipment_ids: [cable_tower]
+    muscles: []
+    sort_order: 100
+    source: live-sync
+    notes: "Nur LIVE (27.08.). Mapping s. Abschnitts-Kommentar + obliques-Auffälligkeit."
 
 # ----------------------------------------------------------------------------
 # Template für künftige Chargen (einkommentieren + anpassen):

@@ -50,6 +50,34 @@ Verknüpfung reist als `equipment_ids`-Liste im `add_exercise`-Call mit; unbekan
 Equipment-IDs werden herausgefiltert und im Abschlussbericht gemeldet (der nächste
 Import nach deren Anlage vervollständigt die Links).
 
+## LIVE-Abgleich 19.12.2026 (db_version 3)
+
+Lucas-Wunsch: LIVE und Repo sollen denselben Katalogstand haben. Gespiegelt aus
+`sensor.hafitness_ubungskatalog` / `sensor.hafitness_equipment_katalog` (PROD,
+19.12.2026):
+
+- **14 Übungen ergänzt:** 7 Default-Seeds (bench_press, squat, deadlift, row,
+  lat_pulldown, bicep_curl, tricep_pushdown — Muskel-Mappings aus const.py
+  `DEFAULT_EXERCISE_MUSCLE_GROUP_MAP`) + 7 manuell angelegte (butterfly,
+  leg_curls, leg_extensions, overhead_triceps_extension, plank, push_ups,
+  reverse_butterfly). Quelle `live-sync` in `meta.sources`.
+- **10 Equipment ergänzt** (bench_station, cable_tower, squat_rack,
+  dumbbell_area, rowing_station, leg_curl_machine, leg_extension_machine,
+  fitness_bands, no_equipment, szstange) → DB vollständig: 12 Equipment = LIVE.
+- **Muskelgruppen:** LIVE = exakt `const.py DEFAULT_MUSCLE_GROUPS` (19 Stück) —
+  nichts zu ergänzen, `muscle_groups: []` bleibt korrekt.
+- Die 7 manuellen Übungen haben `muscles: []`: die LIVE-Mapping-Tabelle ist per
+  HA-API nicht einsehbar — bewusst keine erfundenen Mappings. Nachtragen via
+  `assign_muscle_group_to_exercise`, falls gewünscht.
+- Auffälligkeit (offen für Lucas): LIVE-Statistik zeigt `reverse_butterfly` als
+  Top-Übung für **obliques** (8 Sätze) — physiologisch unplausibel, vermutlich
+  UI-Vergreifen. Nicht gespiegelt.
+- Legacy-Labels `legs` (squat, leg_curls, leg_extensions) und
+  `posterior_chain` (deadlift) sind nur Label-Felder, keine echten
+  Muskelgruppen-Katalogeinträge — gespiegelt wie auf LIVE.
+- DEV-Import nach dem Abgleich verifiziert: 24/24 Übungen, 12 Equipment aktiv,
+  M:N-Links korrekt (19.12.2026).
+
 ## Chargen ergänzen (z. B. Rücken-Übungen von einer anderen Seite)
 
 1. Quelle beschaffen (web_fetch), Übungen destillieren.
@@ -84,9 +112,10 @@ unbekannte Referenzen werfen einen Fehler, leere Liste entfernt alle).
   — Importer probiert beide Varianten.
 - Equipment-IDs sind wie Übungs-IDs stabil; der Import ist ein Upsert — die DB ist
   die Wahrheit, manuelle UI-Änderungen werden beim nächsten Import überschrieben.
-- `szstange` existiert nur auf LIVE (Lucas-Anlage) und wird von keiner DB-Übung
-  referenziert — daher nicht in der DB deklariert. (Bizepscurls-Charge wird es
-  bekommen — dann als M:N-Link von `bicep_curl`, nicht als Variante.)
+- `szstange` existierte nur auf LIVE (Lucas-Anlage) und war bis 19.12. nicht in
+der DB deklariert — seit dem LIVE-Abgleich (db_version 3) ist es deklariert
+(von keiner Übung referenziert; eine spätere Bizepscurls-Charge könnte es als
+M:N-Link von `bicep_curl` bekommen).
 - **Konsolidierte Varianten** (`dumbbell_shoulder_press`, `kettlebell_overhead_press`:
   `enabled: false`, IDs bleiben erhalten) sind seit 19.12.2026 in `shoulder_press`
   aufgesogen — deren `equipment_ids` sind leer, sie sind nicht mehr wählbar.
