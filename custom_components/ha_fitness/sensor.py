@@ -3,7 +3,6 @@ from __future__ import annotations
 import inspect
 from typing import Any
 
-from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfLength, UnitOfMass, UnitOfTime
@@ -128,7 +127,6 @@ async def async_setup_entry(
         if not user.get("in_hagym"):
             continue
         entities.extend(_build_per_user_entities(coordinator, entry, user))
-        entities.append(HAFitnessBodyweightNumber(coordinator, entry, user))
         entities.extend(_build_per_user_body_metric_entities(coordinator, entry, user))
         for exercise_id in coordinator.enabled_exercise_ids:
             entities.extend(_build_per_user_exercise_entities(coordinator, entry, user, exercise_id))
@@ -2164,10 +2162,8 @@ _BODY_METRIC_SPECS = {
 }
 
 
-class HAFitnessBodyMetricSensor(SensorEntity):
+class HAFitnessBodyMetricSensor(_HAFitnessSensorBase):
     """One read-only sensor per user per body metric (InBody-style)."""
-
-    _attr_has_entity_name = True
 
     def __init__(
         self,
@@ -2176,7 +2172,7 @@ class HAFitnessBodyMetricSensor(SensorEntity):
         user: dict[str, Any],
         metric_key: str,
     ) -> None:
-        super().__init__()
+        super().__init__(coordinator, entry)
         spec = _BODY_METRIC_SPECS[metric_key]
         self._coordinator = coordinator
         self._entry = entry
@@ -2187,16 +2183,6 @@ class HAFitnessBodyMetricSensor(SensorEntity):
         self._attr_translation_key = spec["translation_key"]
         self._attr_state_class = spec["state_class"]
         self._attr_native_unit_of_measurement = spec["unit"]
-
-    async def async_added_to_hass(self) -> None:
-        """Subscribe to coordinator updates."""
-        self.async_on_remove(
-            self._coordinator.async_add_listener(self._handle_coordinator_update)
-        )
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        self.async_write_ha_state()
 
     @property
     def name(self) -> str:
@@ -2310,70 +2296,6 @@ class HAFitnessPerUserSensor(_HAFitnessSensorBase):
             attrs["weekly_sets"] = stats.get("weekly_sets")
         return attrs
 
-
-
-class HAFitnessBodyweightNumber(NumberEntity):
-    """Set the current bodyweight for a HAGym user directly from HA UI."""
-
-    _attr_has_entity_name = True
-    _attr_name = "Körpergewicht"
-    _attr_native_max_value = 300.0
-    _attr_native_min_value = 20.0
-    _attr_native_step = 0.1
-    _attr_mode = NumberMode.BOX
-    _attr_unit_of_measurement = "kg"
-
-    def __init__(
-        self,
-        coordinator: HAFitnessCoordinator,
-        entry: ConfigEntry,
-        user: dict[str, Any],
-    ) -> None:
-        super().__init__()
-        self._coordinator = coordinator
-        self._entry = entry
-        self._user_id = user["id"]
-        self._user_name = user.get("display_name") or user["id"]
-        self._attr_unique_id = f"{entry.entry_id}_user_{self._user_id}_bodyweight"
-        self._attr_translation_key = "user_bodyweight"
-
-    async def async_added_to_hass(self) -> None:
-        """Subscribe to coordinator updates."""
-        self.async_on_remove(
-            self._coordinator.async_add_listener(self._handle_coordinator_update)
-        )
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        self.async_write_ha_state()
-
-    @property
-    def name(self) -> str:
-        """Append the owning user so per-user entities are distinguishable in lists."""
-        base = super().name or ""
-        return f"{base} · {self._user_name}" if self._user_name else base
-
-    @property
-    def native_value(self) -> float | None:
-        """Return the current bodyweight."""
-        return self._coordinator._user_bodyweights.get(self._user_id)
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """Expose user_id and user_name in the state attributes panel."""
-        attrs = super().extra_state_attributes or {}
-        attrs["user_id"] = self._user_id
-        attrs["user_name"] = self._user_name
-        return attrs
-
-    async def async_set_native_value(self, value: float) -> None:
-        """Persist a new bodyweight."""
-        await self._coordinator.async_set_user_bodyweight(
-            self._user_id, value, "ui"
-        )
-        await self._coordinator.async_refresh_statistics(notify=False)
-        self._coordinator._notify_listeners()
-        self.async_write_ha_state()
 
 
 def _build_per_user_entities(

@@ -810,6 +810,22 @@ class TestUserBodyweightNumber:
         sensor = HAFitnessUserBodyweightNumber(coord, entry, user)
         attrs = sensor.extra_state_attributes
         assert attrs["user_id"] == "uuid-felicitas"
+        assert attrs["user_name"] == "uuid-felicitas"
+
+    def test_name_override_present(self):
+        """Naming fix: per-user bodyweight entity carries a name override with the user.
+
+        The full name resolution (translation + '· <User>') needs a live HA
+        platform and is verified on DEV/LIVE; here we pin the wiring.
+        """
+        from custom_components.ha_fitness.number import HAFitnessUserBodyweightNumber
+        from custom_components.ha_fitness.sensor import HAFitnessBodyMetricSensor
+        coord, entry = self._setup()
+        user = {"id": "uuid-felicitas", "display_name": "Felicitas", "in_hagym": True}
+        sensor = HAFitnessUserBodyweightNumber(coord, entry, user)
+        assert sensor._user_name == "Felicitas"
+        assert "name" in HAFitnessUserBodyweightNumber.__dict__
+        assert "name" in HAFitnessBodyMetricSensor.__dict__
 
 
 class TestCoordinatorBodyweight:
