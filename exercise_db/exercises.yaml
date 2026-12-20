@@ -105,6 +105,12 @@ equipment:
     icon: "mdi:weight-lifter"
     sort_order: 30
     note: "Code-Default; LIVE-Stand gespiegelt."
+  - id: klimmzugstange
+    name_de: "Klimmzugstange"
+    name_en: "Pull-Up Bar"
+    icon: "mdi:weight-lifter"
+    sort_order: 35
+    note: "Lucas-Equipment 20.12.: Sprossenwand mit Klimmzugstange."
   - id: dumbbell_area
     name_de: "Kurzhantel"
     name_en: "Dumbbell Area"
@@ -578,7 +584,7 @@ exercises:
     name_en: "Pull Ups"
     metric_type: strength
     muscle_group: back
-    equipment_ids: [squat_rack]
+    equipment_ids: [klimmzugstange]
     muscles:
       - {group: lats,      role: primary,   weight_factor: 1.0}
       - {group: biceps,    role: secondary, weight_factor: 0.5}
