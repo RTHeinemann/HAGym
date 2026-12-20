@@ -21,6 +21,7 @@ from .const import (
     METRIC_TYPE_STRENGTH,
 )
 from .coordinator import HAFitnessCoordinator
+from .strength import DATA_QUALITY_L2, DATA_QUALITY_L3
 
 
 async def async_setup_entry(
@@ -2428,7 +2429,79 @@ def _build_per_user_entities(
     return [
         HAFitnessPerUserSensor(coordinator, entry, user, metric_key)
         for metric_key in _PER_USER_METRICS
-    ]
+    ] + [HAFitnessCoachingLevelSensor(coordinator, entry, user)]
+
+
+# ---------------------------------------------------------------------------
+# Coaching data-quality sensor: one per human user (level 1-3)
+# ---------------------------------------------------------------------------
+
+_DATA_QUALITY_LEVEL_LABELS = {
+    1: "Level 1 — keine Datenlage (blinde Vorschläge)",
+    2: "Level 2 — gute Datenlage (datenbasierte Vorschläge)",
+    3: "Level 3 — lange Datenlage + Muster (Stärken/Schwächen)",
+}
+
+
+class HAFitnessCoachingLevelSensor(_HAFitnessSensorBase):
+    """Coaching data-basis maturity (level 1-3) for one human user.
+
+    Level is a per-client (global) property computed from the user's whole
+    training history: weeks span, distinct training days, total sets and the
+    regularity of session gaps (strength.data_quality_level). It answers
+    "wie belastbar sind Coaching-Vorschläge für diesen Clienten?".
+    """
+
+    _attr_translation_key = "user_coaching_level"
+
+    def __init__(
+        self,
+        coordinator: HAFitnessCoordinator,
+        entry: ConfigEntry,
+        user: dict[str, Any],
+    ) -> None:
+        super().__init__(coordinator, entry)
+        self._user_id = user["id"]
+        self._attr_unique_id = f"{entry.entry_id}_user_{self._user_id}_coaching_level"
+        self._attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def name(self) -> str:
+        """Append the owning user so per-user entities are distinguishable in lists."""
+        base = super().name or ""
+        return f"{base} · {self._coordinator.user_display_name(self._user_id)}"
+
+    @property
+    def native_value(self) -> int:
+        """Return the coaching data-basis level (1, 2 or 3)."""
+        return int(self._coordinator.get_user_data_quality(self._user_id).get("level", 1))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        dq = self._coordinator.get_user_data_quality(self._user_id)
+        level = int(dq.get("level", 1))
+        cv = dq.get("regularity_cv")
+        return {
+            "user_id": self._user_id,
+            "user_name": self._coordinator.user_display_name(self._user_id),
+            "level_label": _DATA_QUALITY_LEVEL_LABELS.get(level, ""),
+            "total_sets": dq.get("total_sets", 0),
+            "distinct_training_days": dq.get("distinct_days", 0),
+            "weeks_span": round(float(dq.get("weeks_span") or 0.0), 1),
+            "regularity_cv": round(float(cv), 2) if cv is not None else None,
+            "thresholds": {
+                "level_2": {
+                    "weeks": DATA_QUALITY_L2["weeks"],
+                    "days": DATA_QUALITY_L2["days"],
+                    "sets": DATA_QUALITY_L2["sets"],
+                },
+                "level_3": {
+                    "weeks": DATA_QUALITY_L3["weeks"],
+                    "days": DATA_QUALITY_L3["days"],
+                    "sets": DATA_QUALITY_L3["sets"],
+                },
+            },
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -2517,6 +2590,12 @@ def _build_per_user_exercise_entities(
                 coordinator, entry, user, exercise_id,
                 field="pr_weight",
                 translation_key="user_exercise_pr",
+                unit=UnitOfMass.KILOGRAMS,
+            ),
+            HAFitnessPerUserExerciseSensor(
+                coordinator, entry, user, exercise_id,
+                field="estimated_1rm",
+                translation_key="user_exercise_estimated_1rm",
                 unit=UnitOfMass.KILOGRAMS,
             ),
         ]

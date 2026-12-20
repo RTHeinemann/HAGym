@@ -950,6 +950,12 @@
       },
       "user_body_goal_visceral_fat_level": {
         "name": "Viszeralfett Ziel"
+      },
+      "user_exercise_estimated_1rm": {
+        "name": "Geschätztes 1RM"
+      },
+      "user_coaching_level": {
+        "name": "Coaching-Datenlage"
       }
     },
     "button": {

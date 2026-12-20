@@ -444,7 +444,8 @@ class TestPerUserSensor:
         coord, entry = self._setup()
         user = {"id": "uuid-felicitas", "name": "Felicitas", "in_hagym": True}
         entities = _build_per_user_entities(coord, entry, user)
-        assert len(entities) == len(_PER_USER_METRICS)
+        # len(_PER_USER_METRICS) metric sensors + 1 coaching-level sensor
+        assert len(entities) == len(_PER_USER_METRICS) + 1
         for ent in entities:
             assert ent._attr_unique_id.startswith("entry-1_user_uuid-felicitas_")
             assert ent._user_id == "uuid-felicitas"
@@ -473,11 +474,11 @@ class TestPerUserSensor:
         }
         user = {"id": "uuid-felicitas", "name": "Felicitas", "in_hagym": True}
         entities = _build_per_user_entities(coord, entry, user)
-        vol_sensor = [e for e in entities if e._metric_key == "total_volume"][0]
+        vol_sensor = [e for e in entities if getattr(e, "_metric_key", None) == "total_volume"][0]
         assert vol_sensor.native_value == 999.0
-        sets_sensor = [e for e in entities if e._metric_key == "total_sets"][0]
+        sets_sensor = [e for e in entities if getattr(e, "_metric_key", None) == "total_sets"][0]
         assert sets_sensor.native_value == 33
-        weekly_sensor = [e for e in entities if e._metric_key == "weekly_volume"][0]
+        weekly_sensor = [e for e in entities if getattr(e, "_metric_key", None) == "weekly_volume"][0]
         assert weekly_sensor.native_value == 100.0
 
     def test_native_value_returns_defaults_when_user_not_in_cache(self):
@@ -486,7 +487,7 @@ class TestPerUserSensor:
         coord._user_statistics = {}  # empty — user not yet refreshed
         user = {"id": "uuid-unknown", "name": "Unknown", "in_hagym": True}
         entities = _build_per_user_entities(coord, entry, user)
-        vol_sensor = [e for e in entities if e._metric_key == "total_volume"][0]
+        vol_sensor = [e for e in entities if getattr(e, "_metric_key", None) == "total_volume"][0]
         assert vol_sensor.native_value == 0.0
 
 
@@ -526,7 +527,8 @@ class TestPerUserExerciseSensor:
         assert "total_volume" in fields
         assert "total_sets" in fields
         assert "pr_weight" in fields
-        assert len(entities) == 3
+        assert "estimated_1rm" in fields
+        assert len(entities) == 4
 
     def test_unique_ids_are_stable(self):
         from custom_components.ha_fitness.sensor import _build_per_user_exercise_entities

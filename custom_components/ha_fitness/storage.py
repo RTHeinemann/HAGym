@@ -1,7 +1,7 @@
 """SQLite storage layer for HAGym."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import logging
 import os
 import sqlite3
@@ -32,6 +32,7 @@ from .const import (
     SUPPORTED_METRIC_TYPES,
 )
 from .migrations import apply_migrations
+from .strength import estimate_1rm
 
 _LOGGER = logging.getLogger(__name__)
 _WEEKLY_HISTORY_PUSH_IDS = {"chest", "shoulders", "triceps"}
@@ -115,6 +116,7 @@ class HAFitnessStore:
         intensity: str | None = None,
         source: str | None = None,
         added_weight: float | None = None,
+        rpe: float | None = None,
     ) -> int:
         """Persist a set row and return its id."""
         return await self._hass.async_add_executor_job(
@@ -143,6 +145,7 @@ class HAFitnessStore:
             intensity,
             source,
             added_weight,
+            rpe,
         )
 
     async def async_get_last_set(self) -> dict[str, Any] | None:
@@ -289,6 +292,12 @@ class HAFitnessStore:
     async def async_get_workout_count(self, user_id: str | None = None) -> int:
         """Return workout count, optionally filtered by user."""
         return await self._hass.async_add_executor_job(self._get_workout_count, user_id)
+
+    async def async_get_user_training_pattern(self, user_id: str) -> dict[str, Any]:
+        """Return training-pattern aggregates for one user (data-quality axis)."""
+        return await self._hass.async_add_executor_job(
+            self._get_user_training_pattern, user_id
+        )
 
     async def async_get_recent_sets(
         self, limit: int = 10, user_id: str | None = None
@@ -1044,6 +1053,7 @@ class HAFitnessStore:
         intensity: str | None = None,
         source: str | None = None,
         added_weight: float | None = None,
+        rpe: float | None = None,
     ) -> int:
         resolved_metric_type = _normalize_metric_type(metric_type)
         with self._connect() as conn:
@@ -1056,9 +1066,9 @@ class HAFitnessStore:
                     user_id, workout_id, exercise, exercise_id, equipment_id, metric_type,
                     weight, reps, volume, notes, created_at, updated_at,
                     duration_seconds, distance_m, calories, steps, avg_heart_rate, max_heart_rate,
-                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight
+                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe
                 )
-                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user_id,
@@ -1086,6 +1096,7 @@ class HAFitnessStore:
                     intensity,
                     source,
                     added_weight,
+                    rpe,
                 ),
             )
             conn.commit()
@@ -1099,7 +1110,7 @@ class HAFitnessStore:
                     id, user_id, workout_id, exercise, exercise_id, equipment_id, metric_type,
                     weight, reps, volume, notes, created_at, updated_at,
                     duration_seconds, distance_m, calories, steps, avg_heart_rate, max_heart_rate,
-                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight
+                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe
                 FROM set_logs
                 ORDER BY created_at DESC, id DESC
                 LIMIT 1
@@ -1116,7 +1127,7 @@ class HAFitnessStore:
                     id, user_id, workout_id, exercise, exercise_id, equipment_id, metric_type,
                     weight, reps, volume, notes, created_at, updated_at,
                     duration_seconds, distance_m, calories, steps, avg_heart_rate, max_heart_rate,
-                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight
+                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe
                 FROM set_logs
                 WHERE {where_sql}
                 ORDER BY created_at DESC, id DESC
@@ -1488,6 +1499,7 @@ class HAFitnessStore:
                     sl.intensity,
                     sl.source,
                     sl.added_weight,
+                    sl.rpe,
                     sl.notes,
                     sl.created_at,
                     sl.updated_at
@@ -1590,7 +1602,7 @@ class HAFitnessStore:
                     id, workout_id, equipment_id, exercise_id, exercise, metric_type,
                     weight, reps, volume, notes, created_at, updated_at,
                     duration_seconds, distance_m, calories, steps, avg_heart_rate, max_heart_rate,
-                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight
+                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe
                 FROM set_logs
                 WHERE id = ?
                 LIMIT 1
@@ -1690,6 +1702,7 @@ class HAFitnessStore:
                     sl.intensity,
                     sl.source,
                     sl.added_weight,
+                    sl.rpe,
                     sl.notes,
                     sl.created_at,
                     sl.updated_at
@@ -1775,7 +1788,7 @@ class HAFitnessStore:
                 id, user_id, workout_id, exercise, exercise_id, equipment_id, metric_type,
                 weight, reps, volume, notes, created_at, updated_at,
                 duration_seconds, distance_m, calories, steps, avg_heart_rate, max_heart_rate,
-                avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight
+                avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe
             FROM set_logs
         """
         params: tuple[Any, ...] = ()
@@ -1788,6 +1801,73 @@ class HAFitnessStore:
         with self._connect() as conn:
             rows = conn.execute(sql, params).fetchall()
             return [_row_to_dict(row) for row in rows if row is not None]
+
+    def _get_user_training_pattern(self, user_id: str) -> dict[str, Any]:
+        """Return training-pattern aggregates for the data-quality axis.
+
+        Counts only rows of this user lane (NULL-user legacy rows are not
+        attributed here). created_at is stored as UTC ISO-8601, so
+        distinct-day buckets are UTC calendar days - good enough for the
+        coarse data-quality thresholds.
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_sets,
+                    COUNT(DISTINCT substr(created_at, 1, 10)) AS distinct_days,
+                    MIN(created_at) AS first_at,
+                    MAX(created_at) AS last_at
+                FROM set_logs
+                WHERE user_id = ?
+                """,
+                (user_id,),
+            ).fetchone()
+            day_rows = conn.execute(
+                """
+                SELECT DISTINCT substr(created_at, 1, 10) AS day
+                FROM set_logs
+                WHERE user_id = ?
+                ORDER BY day
+                """,
+                (user_id,),
+            ).fetchall()
+
+        total_sets = int(row["total_sets"] or 0)
+        distinct_days = int(row["distinct_days"] or 0)
+        first_at = row["first_at"]
+        last_at = row["last_at"]
+
+        weeks_span = 0.0
+        if first_at and last_at:
+            try:
+                d0 = datetime.fromisoformat(str(first_at))
+                d1 = datetime.fromisoformat(str(last_at))
+                weeks_span = max((d1 - d0).days, 0) / 7.0
+            except ValueError:
+                weeks_span = 0.0
+
+        regularity_cv: float | None = None
+        days = sorted({str(r["day"]) for r in day_rows if r["day"]})
+        if len(days) >= 2:
+            try:
+                parsed = [date.fromisoformat(d) for d in days]
+                gaps = [(b - a).days for a, b in zip(parsed, parsed[1:])]
+                mean_gap = sum(gaps) / len(gaps)
+                if mean_gap > 0:
+                    variance = sum((g - mean_gap) ** 2 for g in gaps) / len(gaps)
+                    regularity_cv = (variance ** 0.5) / mean_gap
+            except ValueError:
+                regularity_cv = None
+
+        return {
+            "total_sets": total_sets,
+            "distinct_days": distinct_days,
+            "weeks_span": weeks_span,
+            "regularity_cv": regularity_cv,
+            "first_at": first_at,
+            "last_at": last_at,
+        }
 
     def _set_user_bodyweight(
         self,
@@ -2073,7 +2153,7 @@ class HAFitnessStore:
                     id, user_id, workout_id, exercise, exercise_id, equipment_id, metric_type,
                     weight, reps, volume, notes, created_at, updated_at,
                     duration_seconds, distance_m, calories, steps, avg_heart_rate, max_heart_rate,
-                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight
+                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe
                 FROM set_logs
                 WHERE id = ?
                 LIMIT 1
@@ -4397,7 +4477,7 @@ class HAFitnessStore:
                     id, user_id, workout_id, exercise, exercise_id, equipment_id, metric_type,
                     weight, reps, volume, notes, created_at, updated_at,
                     duration_seconds, distance_m, calories, steps, avg_heart_rate, max_heart_rate,
-                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight
+                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe
                 FROM set_logs
                 """,
                 "user_id",
@@ -4620,6 +4700,20 @@ class HAFitnessStore:
                     float(avg_speed_raw) if avg_speed_raw is not None else 0.0
                 )
                 payload["total_load_score"] = float(aggregate_row["total_load_score"] or 0.0)
+
+            if resolved_metric_type == METRIC_TYPE_STRENGTH:
+                # e1RM axis (strength only): best estimated 1RM over all sets
+                # of this scope. Formula lives in strength.py (single source).
+                e1rm_rows = conn.execute(
+                    f"SELECT weight, reps FROM set_logs WHERE {filter_sql}",
+                    params,
+                ).fetchall()
+                best_e1rm: float | None = None
+                for e1rm_row in e1rm_rows:
+                    est = estimate_1rm(e1rm_row["weight"], e1rm_row["reps"])
+                    if est is not None and (best_e1rm is None or est > best_e1rm):
+                        best_e1rm = est
+                payload["estimated_1rm"] = best_e1rm
 
             last_row = conn.execute(
                 f"""
@@ -5223,6 +5317,7 @@ def _empty_exercise_metric_statistics(
         "max_power_watts": 0.0,
         "avg_speed_mps": 0.0,
         "total_load_score": 0.0,
+        "estimated_1rm": None,
     }
 
 

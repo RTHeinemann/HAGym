@@ -32,6 +32,7 @@ from .const import (
     SUPPORTED_METRIC_TYPES,
 )
 from .storage import HAFitnessStore
+from .strength import data_quality_level, normalize_rpe
 
 _LOGGER = logging.getLogger(__name__)
 _ANALYTICS_TOP_LIMIT = 20
@@ -3635,14 +3636,43 @@ class HAFitnessCoordinator:
             weekly = await self._store.async_get_weekly_summary(
                 week_start_utc, week_end_utc, user_id=uid
             )
+            pattern = await self._store.async_get_user_training_pattern(uid)
             new_stats[uid] = {
                 "total_volume": float(total_volume),
                 "total_sets": int(total_sets),
                 "workout_count": int(workout_count),
                 "weekly_volume": float(weekly.get("total_volume", 0.0)),
                 "weekly_sets": int(weekly.get("total_sets", 0)),
+                "data_quality": {
+                    "level": data_quality_level(
+                        pattern.get("weeks_span"),
+                        pattern.get("distinct_days"),
+                        pattern.get("total_sets"),
+                        pattern.get("regularity_cv"),
+                    ),
+                    **pattern,
+                },
             }
         self._user_statistics = new_stats
+
+    def get_user_data_quality(self, user_id: str) -> dict[str, Any]:
+        """Return the coaching data-basis (level 1-3) for one user lane.
+
+        Level 1 = keine/minimale Datenlage, Level 2 = gute Datenlage,
+        Level 3 = lange Datenlage + erkennbare Muster. Defaults to level 1
+        when the stats cache has no entry for this user yet.
+        """
+        stats = self._user_statistics.get(user_id) or {}
+        dq = stats.get("data_quality")
+        if dq:
+            return dq
+        return {
+            "level": 1,
+            "total_sets": 0,
+            "distinct_days": 0,
+            "weeks_span": 0.0,
+            "regularity_cv": None,
+        }
 
     async def async_refresh_exercise_metric_statistics(
         self,
@@ -4093,8 +4123,10 @@ class HAFitnessCoordinator:
         notes: str | None = None,
         context_user_id: str | None = None,
         equipment: str | None = None,
+        rpe: float | None = None,
     ) -> None:
         """Save a set with explicitly provided data (used by service call)."""
+        rpe = normalize_rpe(rpe)
         user_id = await self.resolve_user_id(context_user_id)
         equipment_override = self.equipment_id_from_input(equipment)
         if equipment and equipment_override is None:
@@ -4141,6 +4173,7 @@ class HAFitnessCoordinator:
                 weight=weight,
                 reps=reps,
                 notes=notes,
+                rpe=rpe,
             )
             self._current_set_number += 1
             self._notify_listeners()
@@ -4161,6 +4194,7 @@ class HAFitnessCoordinator:
                     weight=weight,
                     reps=reps,
                     notes=notes,
+                    rpe=rpe,
                     refresh_stats=False,
                 )
             else:
@@ -4185,6 +4219,7 @@ class HAFitnessCoordinator:
                         weight=weight,
                         reps=reps,
                         notes=notes,
+                        rpe=rpe,
                         refresh_stats=False,
                     )
                 else:
@@ -4199,6 +4234,7 @@ class HAFitnessCoordinator:
                         weight=weight,
                         reps=reps,
                         notes=notes,
+                        rpe=rpe,
                         refresh_stats=False,
                     )
                     await self._store.async_finish_workout(workout_id, now)
@@ -4460,6 +4496,7 @@ class HAFitnessCoordinator:
         notes: str | None,
         refresh_stats: bool = True,
         selected_equipment_id: str | None = None,
+        rpe: float | None = None,
     ) -> None:
         if not exercise_id or exercise_id == IDLE_EXERCISE_ID:
             raise HomeAssistantError(
@@ -4502,6 +4539,7 @@ class HAFitnessCoordinator:
                 notes=notes,
                 created_at=created_at,
                 metric_type=metric_type,
+                rpe=rpe,
             )
         except sqlite3.Error as err:
             _LOGGER.exception("HAGym: failed to write set to SQLite")

@@ -15,7 +15,7 @@ from .const import (
     LEGACY_USER_NAME,
 )
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 
 def apply_migrations(conn: sqlite3.Connection) -> None:
@@ -83,6 +83,9 @@ def apply_migrations(conn: sqlite3.Connection) -> None:
 
     if current_version < 15:
         _apply_v15(conn)
+
+    if current_version < 16:
+        _apply_v16(conn)
 
 
 def _apply_v1(conn: sqlite3.Connection) -> None:
@@ -802,6 +805,28 @@ def _apply_v15(conn: sqlite3.Connection) -> None:
     conn.execute(
         "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
         (15, now),
+    )
+
+
+def _apply_v16(conn: sqlite3.Connection) -> None:
+    """Add per-set RPE (rating of perceived exertion) to set_logs.
+
+    Optional ``rpe REAL`` column, 1-10 in 0.5 steps (Zourdos 2016 RIR-based
+    scale: 10 = 0 reps in reserve, 9 = 1, 8 = 2, ...). Nullable, so existing
+    rows and cardio/legacy sets are unaffected (stay NULL). This is the
+    subjective "how hard was that" axis (Datenlage/Kraft coaching).
+    """
+    # Guard like v12: migration tests use partial DB fixtures that may not have
+    # the set_logs table; only alter it when present.
+    _table_exists_sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='set_logs'"
+    if conn.execute(_table_exists_sql).fetchone() is not None:
+        if not _column_exists(conn, "set_logs", "rpe"):
+            conn.execute("ALTER TABLE set_logs ADD COLUMN rpe REAL")
+
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
+        (16, now),
     )
 
 
