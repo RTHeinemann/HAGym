@@ -444,8 +444,8 @@ class TestPerUserSensor:
         coord, entry = self._setup()
         user = {"id": "uuid-felicitas", "name": "Felicitas", "in_hagym": True}
         entities = _build_per_user_entities(coord, entry, user)
-        # len(_PER_USER_METRICS) metric sensors + 1 coaching-level sensor
-        assert len(entities) == len(_PER_USER_METRICS) + 1
+        # len(_PER_USER_METRICS) metric sensors + coaching-level + coaching-suggestions
+        assert len(entities) == len(_PER_USER_METRICS) + 2
         for ent in entities:
             assert ent._attr_unique_id.startswith("entry-1_user_uuid-felicitas_")
             assert ent._user_id == "uuid-felicitas"

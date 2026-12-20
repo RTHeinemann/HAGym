@@ -33,11 +33,14 @@ from .const import (
 )
 from .storage import HAFitnessStore
 from .strength import data_quality_level, normalize_rpe
+from .coaching import CoachingConfig, generate_coaching_suggestions
 
 _LOGGER = logging.getLogger(__name__)
 _ANALYTICS_TOP_LIMIT = 20
 _WEEKLY_HISTORY_DEFAULT_WEEKS = 12
 _WEEKLY_HISTORY_MAX_WEEKS = 26
+# Phase 2b: Standard-Schwellen für die Coaching-Vorschlags-Engine.
+_COACHING_CONFIG = CoachingConfig()
 _DAILY_STATS_DEFAULT_DAYS = 90
 _DAILY_STATS_MAX_DAYS = 366
 _DAILY_STATS_BREAKDOWN_LIMIT = 10
@@ -3701,20 +3704,50 @@ class HAFitnessCoordinator:
                 week_start_utc, week_end_utc, user_id=uid
             )
             pattern = await self._store.async_get_user_training_pattern(uid)
+
+            # --- Phase 2b: Coaching-Vorschläge (Pure-Function-Engine) ------------
+            now_utc = datetime.now(timezone.utc)
+            since_iso = (
+                now_utc - timedelta(days=_COACHING_CONFIG.baseline_window_days)
+            ).isoformat()
+            recent_sets = await self._store.async_get_user_sets_since(uid, since_iso)
+            goals = self.get_user_strength_goals(uid)
+            bodyweight = self._user_bodyweights.get(uid)
+            name_ids = {str(r.get("exercise_id") or "").strip() for r in recent_sets}
+            name_ids |= {str(k) for k in goals}
+            name_ids.discard("")
+            exercise_names = {
+                ex_id: self.exercise_display_name(ex_id) for ex_id in name_ids
+            }
+            dq = {
+                "level": data_quality_level(
+                    pattern.get("weeks_span"),
+                    pattern.get("distinct_days"),
+                    pattern.get("total_sets"),
+                    pattern.get("regularity_cv"),
+                ),
+                **pattern,
+            }
+            coaching_suggestions = generate_coaching_suggestions(
+                level=dq["level"],
+                pattern=dq,
+                recent_sets=recent_sets,
+                goals=goals,
+                bodyweight=bodyweight,
+                exercise_names=exercise_names,
+                now=now_utc,
+                config=_COACHING_CONFIG,
+            )
             new_stats[uid] = {
                 "total_volume": float(total_volume),
                 "total_sets": int(total_sets),
                 "workout_count": int(workout_count),
                 "weekly_volume": float(weekly.get("total_volume", 0.0)),
                 "weekly_sets": int(weekly.get("total_sets", 0)),
-                "data_quality": {
-                    "level": data_quality_level(
-                        pattern.get("weeks_span"),
-                        pattern.get("distinct_days"),
-                        pattern.get("total_sets"),
-                        pattern.get("regularity_cv"),
-                    ),
-                    **pattern,
+                "data_quality": dq,
+                "coaching": {
+                    "suggestions": coaching_suggestions,
+                    "generated_at": now_utc.isoformat(),
                 },
             }
         self._user_statistics = new_stats
@@ -3737,6 +3770,22 @@ class HAFitnessCoordinator:
             "weeks_span": 0.0,
             "regularity_cv": None,
         }
+
+    def get_user_coaching(self, user_id: str) -> dict[str, Any]:
+        """Return the Phase-2b coaching bundle for one user lane.
+
+        Shape: {"suggestions": [...], "generated_at": iso|None}. Empty
+        suggestions when the stats cache has no entry yet.
+        """
+        stats = self._user_statistics.get(user_id) or {}
+        coaching = stats.get("coaching")
+        if coaching:
+            return coaching
+        return {"suggestions": [], "generated_at": None}
+
+    def get_user_coaching_suggestions(self, user_id: str) -> list[dict[str, Any]]:
+        """Return the coaching suggestion list for one user lane (Phase 2b)."""
+        return list(self.get_user_coaching(user_id).get("suggestions", []))
 
     async def async_refresh_exercise_metric_statistics(
         self,

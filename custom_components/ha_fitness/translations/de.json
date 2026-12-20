@@ -956,6 +956,9 @@
       },
       "user_coaching_level": {
         "name": "Coaching-Datenlage"
+      },
+      "user_coaching_suggestions": {
+        "name": "Coaching-Vorschläge"
       }
     },
     "button": {

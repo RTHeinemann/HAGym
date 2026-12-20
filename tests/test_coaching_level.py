@@ -181,8 +181,13 @@ class TestCoordinatorWiring:
         coord._store.async_get_workout_count = AsyncMock(return_value=0)
         coord._store.async_get_weekly_summary = AsyncMock(return_value={})
         coord._store.async_get_user_training_pattern = AsyncMock(return_value=pattern)
+        coord._store.async_get_user_sets_since = AsyncMock(return_value=[])
         coord._users = [{"id": "u1"}]
         coord._user_statistics = {}
+        coord._user_strength_goals = {}
+        coord._user_bodyweights = {}
+        coord._exercise_by_id = {}
+        coord._locale = "de"
         return coord
 
     def test_refresh_populates_data_quality_level2(self):

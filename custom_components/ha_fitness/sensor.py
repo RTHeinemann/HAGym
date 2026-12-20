@@ -2535,7 +2535,10 @@ def _build_per_user_entities(
     return [
         HAFitnessPerUserSensor(coordinator, entry, user, metric_key)
         for metric_key in _PER_USER_METRICS
-    ] + [HAFitnessCoachingLevelSensor(coordinator, entry, user)]
+    ] + [
+        HAFitnessCoachingLevelSensor(coordinator, entry, user),
+        HAFitnessCoachingSuggestionSensor(coordinator, entry, user),
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -2607,6 +2610,62 @@ class HAFitnessCoachingLevelSensor(_HAFitnessSensorBase):
                     "sets": DATA_QUALITY_L3["sets"],
                 },
             },
+        }
+
+
+# ---------------------------------------------------------------------------
+# Coaching suggestion sensor (Phase 2b): one per human user
+# ---------------------------------------------------------------------------
+
+class HAFitnessCoachingSuggestionSensor(_HAFitnessSensorBase):
+    """Coaching-Vorschläge pro menschlichem User (Phase 2b, Regel-Engine).
+
+    State = Anzahl aktiver Vorschläge (0 = gerade nichts). Die Vorschläge
+    selbst liegen als Attribute vor (stabile IDs, an die Automationen
+    ankoppeln können). Engine: coaching.generate_coaching_suggestions
+    (Pure Function — Regeln + Level-Gating siehe coaching.py).
+    """
+
+    _attr_translation_key = "user_coaching_suggestions"
+
+    def __init__(
+        self,
+        coordinator: HAFitnessCoordinator,
+        entry: ConfigEntry,
+        user: dict[str, Any],
+    ) -> None:
+        super().__init__(coordinator, entry)
+        self._user_id = user["id"]
+        self._attr_unique_id = (
+            f"{entry.entry_id}_user_{self._user_id}_coaching_suggestions"
+        )
+        self._attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def name(self) -> str:
+        """Append the owning user so per-user entities are distinguishable in lists."""
+        base = super().name or ""
+        return f"{base} · {self._coordinator.user_display_name(self._user_id)}"
+
+    @property
+    def native_value(self) -> int:
+        """Return the number of active coaching suggestions."""
+        return len(self._coordinator.get_user_coaching_suggestions(self._user_id))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        coaching = self._coordinator.get_user_coaching(self._user_id)
+        dq = self._coordinator.get_user_data_quality(self._user_id)
+        level = int(dq.get("level", 1))
+        suggestions = coaching.get("suggestions", [])
+        return {
+            "user_id": self._user_id,
+            "user_name": self._coordinator.user_display_name(self._user_id),
+            "level": level,
+            "level_label": _DATA_QUALITY_LEVEL_LABELS.get(level, ""),
+            "suggestion_count": len(suggestions),
+            "suggestions": suggestions,
+            "generated_at": coaching.get("generated_at"),
         }
 
 

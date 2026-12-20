@@ -305,6 +305,20 @@ class HAFitnessStore:
         """Return most recent set rows, optionally filtered by user."""
         return await self._hass.async_add_executor_job(self._get_recent_sets, limit, user_id)
 
+    async def async_get_user_sets_since(
+        self, user_id: str, since_iso: str
+    ) -> list[dict[str, Any]]:
+        """Return one user's set rows with created_at >= since_iso (UTC ISO).
+
+        Used by the Phase-2b coaching engine (rolling analysis windows).
+        created_at is stored as UTC ISO-8601, so the string comparison is
+        lexicographically correct for that fixed format (same convention as
+        the training-pattern query).
+        """
+        return await self._hass.async_add_executor_job(
+            self._get_user_sets_since, user_id, since_iso
+        )
+
     async def async_upsert_user(
         self,
         user_id: str,
@@ -1822,6 +1836,18 @@ class HAFitnessStore:
 
         with self._connect() as conn:
             rows = conn.execute(sql, params).fetchall()
+            return [_row_to_dict(row) for row in rows if row is not None]
+
+    def _get_user_sets_since(self, user_id: str, since_iso: str) -> list[dict[str, Any]]:
+        """Set rows for one user lane with created_at >= since_iso (see async wrapper)."""
+        sql = """
+            SELECT exercise_id, weight, reps, rpe, metric_type, created_at
+            FROM set_logs
+            WHERE user_id = ? AND created_at >= ?
+            ORDER BY created_at ASC, id ASC
+        """
+        with self._connect() as conn:
+            rows = conn.execute(sql, (user_id, since_iso)).fetchall()
             return [_row_to_dict(row) for row in rows if row is not None]
 
     def _get_user_training_pattern(self, user_id: str) -> dict[str, Any]:
