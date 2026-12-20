@@ -50,6 +50,7 @@ SERVICE_SAVE_ACTIVITY = "save_activity"
 SERVICE_DEBUG_STATE = "debug_state"
 SERVICE_SET_BODYWEIGHT = "set_bodyweight"
 SERVICE_SAVE_BODY_MEASUREMENT = "save_body_measurement"
+SERVICE_SAVE_BODY_GOAL = "save_body_goal"
 SERVICE_BIND_USER = "bind_user"
 SERVICE_SET_DOBBEL_ZAEHLEN = "set_doppel_zaehlen"
 

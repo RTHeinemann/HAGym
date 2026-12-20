@@ -346,6 +346,18 @@ class HAFitnessStore:
             self._add_body_metric, user_id, metric, float(value), source
         )
 
+    async def async_set_body_goal(
+        self, user_id: str, metric: str, target_value: float, source: str | None = None
+    ) -> None:
+        """Upsert one body metric goal target value for a user."""
+        await self._hass.async_add_executor_job(
+            self._set_body_goal, user_id, metric, float(target_value), source
+        )
+
+    async def async_get_body_goals(self, user_id: str) -> dict[str, float]:
+        """Return all goal target values for one user."""
+        return await self._hass.async_add_executor_job(self._get_body_goals, user_id)
+
     async def async_get_latest_body_metrics(self, user_id: str) -> dict[str, float]:
         """Return the newest value per body metric for one user."""
         return await self._hass.async_add_executor_job(
@@ -1835,6 +1847,47 @@ class HAFitnessStore:
                 (user_id, metric, float(value), now, source),
             )
             conn.commit()
+
+    def _set_body_goal(
+        self, user_id: str, metric: str, target_value: float, source: str | None = None
+    ) -> None:
+        """Upsert the target value for one (user, metric) goal pair."""
+        now = _isoformat(datetime.now(timezone.utc))
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO users(id, enabled, created_at)
+                VALUES(?, 1, ?)
+                ON CONFLICT(id) DO NOTHING
+                """,
+                (user_id, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO body_metric_goals(user_id, metric, target_value, updated_at, source)
+                VALUES(?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, metric) DO UPDATE SET
+                    target_value = excluded.target_value,
+                    updated_at = excluded.updated_at,
+                    source = excluded.source
+                """,
+                (user_id, metric, float(target_value), now, source),
+            )
+            conn.commit()
+
+    def _get_body_goals(self, user_id: str) -> dict[str, float]:
+        """Return all goal target values for one user as {metric: value}."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT metric, target_value FROM body_metric_goals WHERE user_id = ?",
+                (user_id,),
+            ).fetchall()
+        goals: dict[str, float] = {}
+        for row in rows:
+            item = _row_to_dict(row)
+            if item is not None:
+                goals[item["metric"]] = float(item["target_value"])
+        return goals
 
     def _get_latest_body_metrics(self, user_id: str) -> dict[str, float]:
         with self._connect() as conn:

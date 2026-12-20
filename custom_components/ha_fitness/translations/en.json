@@ -935,6 +935,21 @@
       },
       "user_visceral_fat_level": {
         "name": "Visceral Fat Level"
+      },
+      "user_body_goal_bodyweight": {
+        "name": "Bodyweight goal"
+      },
+      "user_body_goal_height_cm": {
+        "name": "Height goal"
+      },
+      "user_body_goal_body_fat_pct": {
+        "name": "Body Fat goal"
+      },
+      "user_body_goal_muscle_mass_kg": {
+        "name": "Muscle Mass goal"
+      },
+      "user_body_goal_visceral_fat_level": {
+        "name": "Visceral Fat Level goal"
       }
     },
     "button": {

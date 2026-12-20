@@ -299,5 +299,5 @@ class HAFitnessUserBodyweightNumber(_HAFitnessNumberBase):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Expose user_id and user_name in the state attributes panel."""
-        return {"user_id": self._user_id, "user_name": self._user_name}
+        """Expose user_id, user_name and metric in the state attributes panel."""
+        return {"user_id": self._user_id, "user_name": self._user_name, "metric": "bodyweight"}

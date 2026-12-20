@@ -1001,3 +1001,72 @@ save_body_measurement:
       example: "inbody"
       selector:
         text:
+
+save_body_goal:
+  name: Save Body Goal
+  description: Saves per-user body metric goal targets (one or more metrics). Goals are stored per user+metric and power the body goals card. user_id wins over the caller context; at least one metric is required.
+  fields:
+    user_id:
+      name: User ID
+      description: Optional explicit HAGym user lane id. Wins over the caller context; use for per-user goal tracking.
+      required: false
+      example: "e0bb7713fa8b405bbe2a787eb65bd228"
+      selector:
+        text:
+    bodyweight:
+      name: Bodyweight Goal
+      description: Target bodyweight in kg (> 0).
+      required: false
+      example: 75.0
+      selector:
+        number:
+          min: 0
+          max: 300
+          step: 0.1
+    height_cm:
+      name: Height Goal
+      description: Target height in cm (50-300).
+      required: false
+      example: 176
+      selector:
+        number:
+          min: 50
+          max: 300
+          step: 1
+    body_fat_pct:
+      name: Body Fat Goal
+      description: Target body fat percentage (0-100).
+      required: false
+      example: 20.0
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+    muscle_mass_kg:
+      name: Muscle Mass Goal
+      description: Target skeletal muscle mass in kg (0-500).
+      required: false
+      example: 32.0
+      selector:
+        number:
+          min: 0
+          max: 500
+          step: 0.1
+    visceral_fat_level:
+      name: Visceral Fat Goal
+      description: Target visceral fat level (0-100).
+      required: false
+      example: 8
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+    source:
+      name: Source
+      description: Optional source label for the goal (e.g. manual, inbody).
+      required: false
+      example: "manual"
+      selector:
+        text:

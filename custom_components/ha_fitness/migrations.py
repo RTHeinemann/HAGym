@@ -15,7 +15,7 @@ from .const import (
     LEGACY_USER_NAME,
 )
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 
 def apply_migrations(conn: sqlite3.Connection) -> None:
@@ -80,6 +80,9 @@ def apply_migrations(conn: sqlite3.Connection) -> None:
 
     if current_version < 14:
         _apply_v14(conn)
+
+    if current_version < 15:
+        _apply_v15(conn)
 
 
 def _apply_v1(conn: sqlite3.Connection) -> None:
@@ -772,6 +775,33 @@ def _apply_v14(conn: sqlite3.Connection) -> None:
     conn.execute(
         "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
         (14, now),
+    )
+
+
+def _apply_v15(conn: sqlite3.Connection) -> None:
+    """Add per-user body metric goals (target values, one row per metric).
+
+    Long format mirrors body_metric_history: one row per (user, metric) with
+    the current target value. Goals are upserted by the save_body_goal service.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS body_metric_goals (
+            user_id TEXT NOT NULL,
+            metric TEXT NOT NULL,
+            target_value REAL NOT NULL,
+            updated_at TEXT NOT NULL,
+            source TEXT,
+            PRIMARY KEY(user_id, metric),
+            FOREIGN KEY(user_id) REFERENCES users(id)
+        )
+        """
+    )
+
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
+        (15, now),
     )
 
 
