@@ -31,11 +31,11 @@ async def async_setup_entry(
         HAFitnessAddedWeightNumber(coordinator, entry),
     ]
 
-    # Per-user bodyweight number entities
+    # Per-user bodyweight number entities (human users only)
     try:
         persons = await coordinator.list_persons()
         for person in persons:
-            if person.get("in_hagym"):
+            if person.get("in_hagym") and person.get("human"):
                 entities.append(HAFitnessUserBodyweightNumber(coordinator, entry, person))
     except Exception:
         pass

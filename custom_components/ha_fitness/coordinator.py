@@ -3153,6 +3153,29 @@ class HAFitnessCoordinator:
         except Exception:
             _LOGGER.debug("HAGym: user refresh failed", exc_info=True)
 
+    def _human_signals(self) -> tuple[set[str], set[str]]:
+        """HA-person signals for the human filter: (linked user ids, person names).
+
+        A HAGym user counts as human when an HA person exists that is linked
+        to the user (person attribute ``user_id``) or whose friendly name
+        matches the user's display name / username (case-insensitive).
+        """
+        user_ids: set[str] = set()
+        names: set[str] = set()
+        try:
+            for state in self.hass.states.async_all("person"):
+                attrs = getattr(state, "attributes", None) or {}
+                uid = attrs.get("user_id")
+                if uid:
+                    user_ids.add(str(uid))
+                fn = attrs.get("friendly_name")
+                if fn:
+                    names.add(str(fn).strip().lower())
+        except Exception:
+            _LOGGER.warning("HAGym: human filter could not read person states", exc_info=True)
+            return set(), set()
+        return user_ids, names
+
     async def list_persons(self) -> list[dict[str, Any]]:
         """Return all HA users with HAGym usage stats.
 
@@ -3177,6 +3200,23 @@ class HAFitnessCoordinator:
 
         hagym_users = {u["id"]: u for u in self._users}
 
+        person_user_ids, person_names = self._human_signals()
+
+        def _is_human(uid: str, display: str | None, username: str | None) -> bool:
+            """Human filter: an HA person must exist for this user (link or name).
+
+            Fails open (all users human) when there are no person states at all,
+            so the integration keeps working when the person integration is off.
+            """
+            if not person_user_ids and not person_names:
+                return True
+            if uid in person_user_ids:
+                return True
+            for candidate in (display, username):
+                if candidate and str(candidate).strip().lower() in person_names:
+                    return True
+            return False
+
         persons: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
 
@@ -3186,13 +3226,15 @@ class HAFitnessCoordinator:
             hagym_row = hagym_users.get(uid, {})
             set_count = await self._store.async_get_set_count(uid)
             workout_count = await self._store.async_get_workout_count(uid)
+            display_name = ha_user["name"] or hagym_row.get("display_name") or uid
             persons.append({
                 "id": uid,
-                "display_name": ha_user["name"] or hagym_row.get("display_name") or uid,
+                "display_name": display_name,
                 "username": ha_user["username"],
                 "is_owner": ha_user["is_owner"],
                 "is_local": ha_user["is_local"],
                 "in_hagym": uid in hagym_users,
+                "human": _is_human(uid, display_name, ha_user["username"]),
                 "set_count": set_count,
                 "workout_count": workout_count,
                 "created_at": hagym_row.get("created_at"),
@@ -3212,6 +3254,7 @@ class HAFitnessCoordinator:
                 "is_owner": False,
                 "is_local": True,
                 "in_hagym": True,
+                "human": _is_human(uid, hagym_row.get("display_name") or uid, hagym_row.get("ha_username")),
                 "set_count": set_count,
                 "workout_count": workout_count,
                 "created_at": hagym_row.get("created_at"),

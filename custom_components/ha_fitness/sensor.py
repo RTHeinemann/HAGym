@@ -122,9 +122,9 @@ async def async_setup_entry(
         entities.append(HAFitnessMuscleGroupLastUsedSensor(coordinator, entry, muscle_group_id))
         entities.append(HAFitnessMuscleGroupTopExerciseSensor(coordinator, entry, muscle_group_id))
 
-    # --- Per-user sensors: one set for every HA user with HAGym data ---
+    # --- Per-user sensors: one set for every HUMAN HA user with HAGym data ---
     for user in await coordinator.list_persons():
-        if not user.get("in_hagym"):
+        if not user.get("in_hagym") or not user.get("human"):
             continue
         entities.extend(_build_per_user_entities(coordinator, entry, user))
         entities.extend(_build_per_user_body_metric_entities(coordinator, entry, user))
@@ -151,7 +151,7 @@ async def async_setup_entry(
         new_entities: list[SensorEntity] = []
         new_entities.extend(_build_exercise_metric_entities(coordinator, entry, exercise_id))
         for user in await coordinator.list_persons():
-            if not user.get("in_hagym"):
+            if not user.get("in_hagym") or not user.get("human"):
                 continue
             new_entities.extend(_build_per_user_exercise_entities(coordinator, entry, user, exercise_id))
         if new_entities:
@@ -176,7 +176,7 @@ async def async_setup_entry(
             if user.get("id") == user_id:
                 user_dict = user
                 break
-        if user_dict is None:
+        if user_dict is None or not user_dict.get("human"):
             return
         new_entities: list[SensorEntity] = []
         for metric_key in goals:
