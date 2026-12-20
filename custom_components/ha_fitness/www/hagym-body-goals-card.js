@@ -254,16 +254,24 @@
       this._hass = null;
       this._editing = null; // "<userId>|<metricKey>" while the inline goal editor is open
       this._editValue = "";
+      this._renderKey = null;
+      this._configRev = 0;
       this.attachShadow({ mode: "open" });
     }
 
     setConfig(config) {
       this._config = config || {};
+      this._configRev = (this._configRev || 0) + 1;
       this._render();
     }
 
     set hass(hass) {
       this._hass = hass;
+      // Mobile fix: HA ruft den Setter bei jedem State-Push auf. Solange der
+      // Inline-Editor offen ist, darf das DOM NICHT neu gebaut werden — sonst
+      // stirbt das fokussierte Eingabefeld und die virtuelle Tastatur
+      // schließt sich sofort wieder.
+      if (this._editing) return;
       this._render();
     }
 
@@ -391,14 +399,33 @@
     _render() {
       if (!this.shadowRoot) return;
       if (!this._hass) {
+        this._renderKey = null;
         this.shadowRoot.innerHTML = `${STYLE_HTML}<ha-card><div class="hint">Warte auf Home Assistant…</div></ha-card>`;
         return;
       }
+      // Rebuild nur wenn sich Daten oder Editor-Zustand geändert haben —
+      // sonst flickert die Card und auf Mobile stirbt der Fokus beim Tippen.
+      const key = `${this._editing || ""}|${this._configRev}|${this._dataKey()}`;
+      if (key === this._renderKey) return;
+      this._renderKey = key;
       loadHAGymCardUtils()
         .then(() => this._renderBody())
         .catch(() => {
+          this._renderKey = null;
           this.shadowRoot.innerHTML = `${STYLE_HTML}<ha-card><div class="hint">${missingUtilsMessage}</div></ha-card>`;
         });
+    }
+
+    _dataKey() {
+      const states = this._hass?.states || {};
+      const parts = [];
+      for (const entityId of Object.keys(states).sort()) {
+        const attrs = states[entityId]?.attributes || {};
+        const metricKey = attrs.metric;
+        if (!attrs.user_id || !metricKey || !(metricKey in METRICS)) continue;
+        parts.push(`${entityId}:${states[entityId].state}`);
+      }
+      return parts.join(",");
     }
 
     _renderBody() {
