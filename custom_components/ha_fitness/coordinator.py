@@ -225,6 +225,7 @@ class HAFitnessCoordinator:
         self._muscle_stats_per_user: dict[str, dict[str, dict[str, Any]]] = {}
         # Per-user bodyweight (kg): {user_id: weight_kg}
         self._user_bodyweights: dict[str, float] = {}
+        self._user_body_metrics: dict[str, dict[str, float]] = {}
         self._listeners: list[Callable[[], None]] = []
         self._entity_adder = None  # Callable[[str], Awaitable[None]] | None; see set_runtime_entity_adder
         self._pending_confirmation_action: str | None = None
@@ -976,6 +977,35 @@ class HAFitnessCoordinator:
                     self._user_bodyweights[user["id"]] = float(bodyweight)
         except Exception:  # pragma: no cover - defensive
             _LOGGER.exception("HAGym: failed to refresh user bodyweights")
+
+    def get_user_body_metric(self, user_id: str, metric: str) -> float | None:
+        """Return the newest body metric value for a user, or None."""
+        return self._user_body_metrics.get(user_id, {}).get(metric)
+
+    async def async_save_body_measurement(
+        self,
+        metrics: dict[str, float],
+        context_user_id: str | None = None,
+        source: str = "manual",
+    ) -> str:
+        """Persist per-user body metrics (InBody-style) and refresh caches.
+
+        ``bodyweight`` goes through the existing bodyweight column/history path
+        (single source of truth for weight); the remaining metrics land in
+        body_metric_history (long format).
+        """
+        user_id = await self.resolve_user_id(context_user_id)
+        incoming = dict(metrics)
+        bodyweight = incoming.pop("bodyweight", None)
+        for metric, value in incoming.items():
+            await self._store.async_add_body_metric(
+                user_id, metric, float(value), source
+            )
+            self._user_body_metrics.setdefault(user_id, {})[metric] = float(value)
+        if bodyweight is not None:
+            await self.async_set_user_bodyweight(user_id, bodyweight, source)
+        self._notify_listeners()
+        return user_id
 
     def set_intensity(self, value: str) -> None:
         """Update selected intensity value for cardio activities."""
@@ -3006,6 +3036,9 @@ class HAFitnessCoordinator:
             bodyweight = user.get("bodyweight")
             if bodyweight is not None:
                 self._user_bodyweights[user["id"]] = float(bodyweight)
+            self._user_body_metrics[user["id"]] = (
+                await self._store.async_get_latest_body_metrics(user["id"])
+            )
 
         if self._selected_user_id is None and self._current_user_id is not None:
             self._selected_user_id = self._current_user_id

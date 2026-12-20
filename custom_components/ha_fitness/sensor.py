@@ -129,6 +129,7 @@ async def async_setup_entry(
             continue
         entities.extend(_build_per_user_entities(coordinator, entry, user))
         entities.append(HAFitnessBodyweightNumber(coordinator, entry, user))
+        entities.extend(_build_per_user_body_metric_entities(coordinator, entry, user))
         for exercise_id in coordinator.enabled_exercise_ids:
             entities.extend(_build_per_user_exercise_entities(coordinator, entry, user, exercise_id))
         for equipment_id in coordinator.enabled_equipment_ids:
@@ -2138,6 +2139,75 @@ def _equipment_row_payload(row: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Per-user sensors: one entity set for every HA user with HAGym data
 # ---------------------------------------------------------------------------
+
+_BODY_METRIC_SPECS = {
+    "height_cm": {
+        "translation_key": "user_height_cm",
+        "state_class": SensorStateClass.MEASUREMENT,
+        "unit": UnitOfLength.CENTIMETERS,
+    },
+    "body_fat_pct": {
+        "translation_key": "user_body_fat_pct",
+        "state_class": SensorStateClass.MEASUREMENT,
+        "unit": "%",
+    },
+    "muscle_mass_kg": {
+        "translation_key": "user_muscle_mass_kg",
+        "state_class": SensorStateClass.MEASUREMENT,
+        "unit": UnitOfMass.KILOGRAMS,
+    },
+    "visceral_fat_level": {
+        "translation_key": "user_visceral_fat_level",
+        "state_class": SensorStateClass.MEASUREMENT,
+        "unit": None,
+    },
+}
+
+
+class HAFitnessBodyMetricSensor(SensorEntity):
+    """One read-only sensor per user per body metric (InBody-style)."""
+
+    _attr_has_entity_name = True
+
+    def __init__(
+        self,
+        coordinator: HAFitnessCoordinator,
+        entry: ConfigEntry,
+        user: dict[str, Any],
+        metric_key: str,
+    ) -> None:
+        super().__init__()
+        spec = _BODY_METRIC_SPECS[metric_key]
+        self._coordinator = coordinator
+        self._entry = entry
+        self._user_id = user["id"]
+        self._user_name = user.get("display_name") or user["id"]
+        self._metric_key = metric_key
+        self._attr_unique_id = f"{entry.entry_id}_user_{self._user_id}_body_{metric_key}"
+        self._attr_translation_key = spec["translation_key"]
+        self._attr_state_class = spec["state_class"]
+        self._attr_native_unit_of_measurement = spec["unit"]
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the newest value for this metric and user."""
+        return self._coordinator.get_user_body_metric(self._user_id, self._metric_key)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose user_id and user_name in the state attributes panel."""
+        return {"user_id": self._user_id, "user_name": self._user_name}
+
+
+def _build_per_user_body_metric_entities(
+    coordinator: HAFitnessCoordinator, entry: ConfigEntry, user: dict[str, Any]
+) -> list[SensorEntity]:
+    """Build one body-metric sensor per configured metric for one user."""
+    return [
+        HAFitnessBodyMetricSensor(coordinator, entry, user, metric_key)
+        for metric_key in _BODY_METRIC_SPECS
+    ]
+
 
 _PER_USER_METRICS = {
     "total_volume": {

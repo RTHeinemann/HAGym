@@ -49,6 +49,7 @@ SERVICE_DELETE_SET = "delete_set"
 SERVICE_SAVE_ACTIVITY = "save_activity"
 SERVICE_DEBUG_STATE = "debug_state"
 SERVICE_SET_BODYWEIGHT = "set_bodyweight"
+SERVICE_SAVE_BODY_MEASUREMENT = "save_body_measurement"
 SERVICE_BIND_USER = "bind_user"
 SERVICE_SET_DOBBEL_ZAEHLEN = "set_doppel_zaehlen"
 
@@ -103,6 +104,10 @@ ATTR_BODYWEIGHT_FACTOR = "bodyweight_factor"
 ATTR_DOBBEL_ZAEHLEN = "doppel_zaehlen"
 ATTR_VALUE = "value"
 ATTR_BODYWEIGHT = "bodyweight"
+ATTR_HEIGHT_CM = "height_cm"
+ATTR_BODY_FAT_PCT = "body_fat_pct"
+ATTR_MUSCLE_MASS_KG = "muscle_mass_kg"
+ATTR_VISCERAL_FAT_LEVEL = "visceral_fat_level"
 ATTR_SOURCE = "source"
 
 # Exercise/set metric types

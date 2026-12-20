@@ -923,6 +923,18 @@
       },
       "user_exercise_total_duration": {
         "name": "User exercise total duration"
+      },
+      "user_height_cm": {
+        "name": "Height"
+      },
+      "user_body_fat_pct": {
+        "name": "Body Fat"
+      },
+      "user_muscle_mass_kg": {
+        "name": "Muscle Mass"
+      },
+      "user_visceral_fat_level": {
+        "name": "Visceral Fat Level"
       }
     },
     "button": {

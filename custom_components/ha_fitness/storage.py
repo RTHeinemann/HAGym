@@ -338,6 +338,28 @@ class HAFitnessStore:
             self._get_user_bodyweight_history, user_id, limit
         )
 
+    async def async_add_body_metric(
+        self, user_id: str, metric: str, value: float, source: str | None = None
+    ) -> None:
+        """Record one body metric measurement for a user."""
+        await self._hass.async_add_executor_job(
+            self._add_body_metric, user_id, metric, float(value), source
+        )
+
+    async def async_get_latest_body_metrics(self, user_id: str) -> dict[str, float]:
+        """Return the newest value per body metric for one user."""
+        return await self._hass.async_add_executor_job(
+            self._get_latest_body_metrics, user_id
+        )
+
+    async def async_get_body_metric_history(
+        self, user_id: str, metric: str | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        """Return body metric history for one user, newest first."""
+        return await self._hass.async_add_executor_job(
+            self._get_body_metric_history, user_id, metric, limit
+        )
+
     async def async_get_exercises(self, enabled_only: bool = False) -> list[dict[str, Any]]:
         """Return exercise catalog rows."""
         return await self._hass.async_add_executor_job(self._get_exercises, enabled_only)
@@ -1792,6 +1814,79 @@ class HAFitnessStore:
                 """,
                 (user_id, int(limit)),
             ).fetchall()
+            return [_row_to_dict(row) for row in rows if row is not None]
+
+    def _add_body_metric(
+        self, user_id: str, metric: str, value: float, source: str | None = None
+    ) -> None:
+        now = _isoformat(datetime.now(timezone.utc))
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO users(id, enabled, created_at)
+                VALUES(?, 1, ?)
+                ON CONFLICT(id) DO NOTHING
+                """,
+                (user_id, now),
+            )
+            conn.execute(
+                "INSERT INTO body_metric_history(user_id, metric, value, recorded_at, source) "
+                "VALUES(?, ?, ?, ?, ?)",
+                (user_id, metric, float(value), now, source),
+            )
+            conn.commit()
+
+    def _get_latest_body_metrics(self, user_id: str) -> dict[str, float]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT metric, value
+                FROM (
+                    SELECT metric, value,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY metric
+                               ORDER BY recorded_at DESC, id DESC
+                           ) AS rn
+                    FROM body_metric_history
+                    WHERE user_id = ?
+                )
+                WHERE rn = 1
+                """,
+                (user_id,),
+            ).fetchall()
+        latest: dict[str, float] = {}
+        for row in rows:
+            item = _row_to_dict(row)
+            if item is not None:
+                latest[item["metric"]] = float(item["value"])
+        return latest
+
+    def _get_body_metric_history(
+        self, user_id: str, metric: str | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if metric:
+                rows = conn.execute(
+                    """
+                    SELECT user_id, metric, value, recorded_at, source
+                    FROM body_metric_history
+                    WHERE user_id = ? AND metric = ?
+                    ORDER BY recorded_at DESC, id DESC
+                    LIMIT ?
+                    """,
+                    (user_id, metric, int(limit)),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT user_id, metric, value, recorded_at, source
+                    FROM body_metric_history
+                    WHERE user_id = ?
+                    ORDER BY recorded_at DESC, id DESC
+                    LIMIT ?
+                    """,
+                    (user_id, int(limit)),
+                ).fetchall()
             return [_row_to_dict(row) for row in rows if row is not None]
 
     def _upsert_user(

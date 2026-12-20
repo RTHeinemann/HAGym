@@ -95,9 +95,14 @@ from .const import (
     SERVICE_SAVE_ACTIVITY,
     SERVICE_DEBUG_STATE,
     SERVICE_SET_BODYWEIGHT,
+    SERVICE_SAVE_BODY_MEASUREMENT,
     SERVICE_BIND_USER,
     SERVICE_SET_DOBBEL_ZAEHLEN,
     ATTR_BODYWEIGHT,
+    ATTR_HEIGHT_CM,
+    ATTR_BODY_FAT_PCT,
+    ATTR_MUSCLE_MASS_KG,
+    ATTR_VISCERAL_FAT_LEVEL,
     ATTR_SOURCE,
     ATTR_VALUE,
     SUPPORTED_METRIC_TYPES,
@@ -325,6 +330,57 @@ def _register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError("bodyweight must be > 0 kg.")
         for coordinator in _all_coordinators():
             await coordinator.async_set_user_bodyweight(user_id, weight, source)
+            await coordinator.async_refresh_statistics(notify=False)
+
+    async def handle_save_body_measurement(call: ServiceCall) -> None:
+        """Save per-user body metrics (InBody-style) for one HAGym user lane."""
+        context_user_id: str | None = (
+            _optional_str(call.data.get(ATTR_USER_ID)) or call.context.user_id
+        )
+        source = (call.data.get(ATTR_SOURCE) or "manual").strip() or "manual"
+        metrics: dict[str, float] = {}
+        errors: list[str] = []
+
+        raw_bodyweight = call.data.get(ATTR_BODYWEIGHT)
+        if raw_bodyweight is not None:
+            weight = float(raw_bodyweight)
+            if weight <= 0:
+                errors.append("bodyweight must be > 0 kg.")
+            else:
+                metrics[ATTR_BODYWEIGHT] = weight
+
+        for attr, low, high in (
+            (ATTR_HEIGHT_CM, 50.0, 300.0),
+            (ATTR_BODY_FAT_PCT, 0.0, 100.0),
+            (ATTR_MUSCLE_MASS_KG, 0.0, 500.0),
+            (ATTR_VISCERAL_FAT_LEVEL, 0.0, 100.0),
+        ):
+            raw = call.data.get(attr)
+            if raw is None:
+                continue
+            value = float(raw)
+            if value < low or value > high:
+                errors.append(f"{attr} must be between {low:g} and {high:g}.")
+            else:
+                metrics[attr] = value
+
+        if errors:
+            message = " ".join(errors)
+            _LOGGER.warning(
+                "HAGym save_body_measurement service validation failed: %s", message
+            )
+            raise HomeAssistantError(message)
+        if not metrics:
+            message = "At least one body metric must be provided."
+            _LOGGER.warning(
+                "HAGym save_body_measurement service validation failed: %s", message
+            )
+            raise HomeAssistantError(message)
+
+        for coordinator in _all_coordinators():
+            await coordinator.async_save_body_measurement(
+                metrics=metrics, context_user_id=context_user_id, source=source
+            )
             await coordinator.async_refresh_statistics(notify=False)
 
 
@@ -1290,6 +1346,23 @@ def _register_services(hass: HomeAssistant) -> None:
             {
                 vol.Required(ATTR_USER_ID): cv.string,
                 vol.Required(ATTR_BODYWEIGHT): vol.Coerce(float),
+                vol.Optional(ATTR_SOURCE): cv.string,
+            }
+        ),
+    )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SAVE_BODY_MEASUREMENT,
+        handle_save_body_measurement,
+        schema=vol.Schema(
+            {
+                vol.Optional(ATTR_USER_ID): cv.string,
+                vol.Optional(ATTR_BODYWEIGHT): vol.Coerce(float),
+                vol.Optional(ATTR_HEIGHT_CM): vol.Coerce(float),
+                vol.Optional(ATTR_BODY_FAT_PCT): vol.Coerce(float),
+                vol.Optional(ATTR_MUSCLE_MASS_KG): vol.Coerce(float),
+                vol.Optional(ATTR_VISCERAL_FAT_LEVEL): vol.Coerce(float),
                 vol.Optional(ATTR_SOURCE): cv.string,
             }
         ),

@@ -923,6 +923,18 @@
       },
       "user_exercise_total_duration": {
         "name": "Benutzerübung Gesamtdauer"
+      },
+      "user_height_cm": {
+        "name": "Körpergröße"
+      },
+      "user_body_fat_pct": {
+        "name": "Körperfett"
+      },
+      "user_muscle_mass_kg": {
+        "name": "Muskelmasse"
+      },
+      "user_visceral_fat_level": {
+        "name": "Viszeralfett"
       }
     },
     "button": {

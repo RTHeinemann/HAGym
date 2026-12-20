@@ -15,7 +15,7 @@ from .const import (
     LEGACY_USER_NAME,
 )
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 
 def apply_migrations(conn: sqlite3.Connection) -> None:
@@ -77,6 +77,9 @@ def apply_migrations(conn: sqlite3.Connection) -> None:
 
     if current_version < 13:
         _apply_v13(conn)
+
+    if current_version < 14:
+        _apply_v14(conn)
 
 
 def _apply_v1(conn: sqlite3.Connection) -> None:
@@ -736,6 +739,39 @@ def _apply_v12(conn: sqlite3.Connection) -> None:
     conn.execute(
         "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
         (12, now),
+    )
+
+
+def _apply_v14(conn: sqlite3.Connection) -> None:
+    """Add per-user body metric history (InBody-style metrics).
+
+    The v11 bodyweight column/history stays the source of truth for weight.
+    This table holds the remaining per-user metrics (height, body fat percent,
+    muscle mass, visceral fat level) in long format: one row per measurement
+    per metric, so trends stay queryable and new metrics need no schema change.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS body_metric_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            metric TEXT NOT NULL,
+            value REAL NOT NULL,
+            recorded_at TEXT NOT NULL,
+            source TEXT,
+            FOREIGN KEY(user_id) REFERENCES users(id)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_body_metric_history_user_metric_created "
+        "ON body_metric_history(user_id, metric, recorded_at)"
+    )
+
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
+        (14, now),
     )
 
 
