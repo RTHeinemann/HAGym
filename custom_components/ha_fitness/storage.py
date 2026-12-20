@@ -367,6 +367,28 @@ class HAFitnessStore:
         """Return all goal target values for one user."""
         return await self._hass.async_add_executor_job(self._get_body_goals, user_id)
 
+    async def async_set_strength_goal(
+        self,
+        user_id: str,
+        exercise_id: str,
+        target_weight: float,
+        target_reps: int,
+        source: str | None = None,
+    ) -> None:
+        """Upsert one strength goal (target weight x reps) for a user+exercise."""
+        await self._hass.async_add_executor_job(
+            self._set_strength_goal,
+            user_id,
+            exercise_id,
+            float(target_weight),
+            int(target_reps),
+            source,
+        )
+
+    async def async_get_strength_goals(self, user_id: str) -> dict[str, dict[str, float]]:
+        """Return all strength goals for one user as {exercise_id: {target_weight, target_reps}}."""
+        return await self._hass.async_add_executor_job(self._get_strength_goals, user_id)
+
     async def async_get_latest_body_metrics(self, user_id: str) -> dict[str, float]:
         """Return the newest value per body metric for one user."""
         return await self._hass.async_add_executor_job(
@@ -1967,6 +1989,56 @@ class HAFitnessStore:
             item = _row_to_dict(row)
             if item is not None:
                 goals[item["metric"]] = float(item["target_value"])
+        return goals
+
+    def _set_strength_goal(
+        self,
+        user_id: str,
+        exercise_id: str,
+        target_weight: float,
+        target_reps: int,
+        source: str | None = None,
+    ) -> None:
+        """Upsert the strength goal (target weight x reps) for one user+exercise."""
+        now = _isoformat(datetime.now(timezone.utc))
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO users(id, enabled, created_at)
+                VALUES(?, 1, ?)
+                ON CONFLICT(id) DO NOTHING
+                """,
+                (user_id, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO strength_goals(user_id, exercise_id, target_weight, target_reps, updated_at, source)
+                VALUES(?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, exercise_id) DO UPDATE SET
+                    target_weight = excluded.target_weight,
+                    target_reps = excluded.target_reps,
+                    updated_at = excluded.updated_at,
+                    source = excluded.source
+                """,
+                (user_id, exercise_id, float(target_weight), int(target_reps), now, source),
+            )
+            conn.commit()
+
+    def _get_strength_goals(self, user_id: str) -> dict[str, dict[str, float]]:
+        """Return all strength goals for one user as {exercise_id: {target_weight, target_reps}}."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT exercise_id, target_weight, target_reps FROM strength_goals WHERE user_id = ?",
+                (user_id,),
+            ).fetchall()
+        goals: dict[str, dict[str, float]] = {}
+        for row in rows:
+            item = _row_to_dict(row)
+            if item is not None:
+                goals[item["exercise_id"]] = {
+                    "target_weight": float(item["target_weight"]),
+                    "target_reps": float(item["target_reps"]),
+                }
         return goals
 
     def _get_latest_body_metrics(self, user_id: str) -> dict[str, float]:

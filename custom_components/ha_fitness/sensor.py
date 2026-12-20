@@ -130,6 +130,7 @@ async def async_setup_entry(
         entities.extend(_build_per_user_entities(coordinator, entry, user))
         entities.extend(_build_per_user_body_metric_entities(coordinator, entry, user))
         entities.extend(_build_per_user_body_goal_entities(coordinator, entry, user))
+        entities.extend(_build_per_user_strength_goal_entities(coordinator, entry, user))
         for exercise_id in coordinator.enabled_exercise_ids:
             entities.extend(_build_per_user_exercise_entities(coordinator, entry, user, exercise_id))
         for equipment_id in coordinator.enabled_equipment_ids:
@@ -195,6 +196,36 @@ async def async_setup_entry(
                 await result
 
     coordinator.set_runtime_goal_entity_adder(_add_runtime_body_goal_entities)
+
+    # --- Strength-goal entities: added lazily when save_strength_goal creates a new pair ---
+    added_strength_goal_pairs: set[tuple[str, str]] = set()
+
+    async def _add_runtime_strength_goal_entities(user_id: str) -> None:
+        """Add strength-goal sensors for (user, exercise) pairs that gained a goal."""
+        goals = coordinator.get_user_strength_goals(user_id)
+        if not goals:
+            return
+        user_dict: dict[str, Any] | None = None
+        for user in await coordinator.list_persons():
+            if user.get("id") == user_id:
+                user_dict = user
+                break
+        if user_dict is None or not user_dict.get("human"):
+            return
+        new_entities: list[SensorEntity] = []
+        for exercise_id in goals:
+            if (user_id, exercise_id) in added_strength_goal_pairs:
+                continue
+            added_strength_goal_pairs.add((user_id, exercise_id))
+            new_entities.append(
+                HAFitnessStrengthGoalSensor(coordinator, entry, user_dict, exercise_id)
+            )
+        if new_entities:
+            result = async_add_entities(new_entities)
+            if inspect.isawaitable(result):
+                await result
+
+    coordinator.set_runtime_strength_goal_entity_adder(_add_runtime_strength_goal_entities)
 
 
 class _HAFitnessSensorBase(SensorEntity):
@@ -2325,6 +2356,81 @@ def _build_per_user_body_goal_entities(
     ]
 
 
+class HAFitnessStrengthGoalSensor(_HAFitnessSensorBase):
+    """Read-only sensor exposing one strength goal (target weight x reps).
+
+    Lazy by design: an entity exists only once a goal was saved via the
+    ha_fitness.save_strength_goal service. State = target weight (kg);
+    the target reps live in extra_state_attributes. Goal design (Lucas,
+    20.12.2026): Gewicht x Wiederholungen.
+    """
+
+    def __init__(
+        self,
+        coordinator: HAFitnessCoordinator,
+        entry: ConfigEntry,
+        user: dict[str, Any],
+        exercise_id: str,
+    ) -> None:
+        super().__init__(coordinator, entry)
+        self._coordinator = coordinator
+        self._entry = entry
+        self._user_id = user["id"]
+        self._exercise_id = exercise_id
+        self._attr_unique_id = (
+            f"{entry.entry_id}_user_{self._user_id}_strength_goal_{exercise_id}"
+        )
+        self._attr_state_class = SensorStateClass.MEASUREMENT
+        self._attr_native_unit_of_measurement = UnitOfMass.KILOGRAMS
+
+    @property
+    def name(self) -> str:
+        """Exercise + owning user so per-user entities are distinguishable."""
+        exercise_name = self._coordinator.exercise_display_name(self._exercise_id)
+        user_name = self._coordinator.user_display_name(self._user_id)
+        return f"{exercise_name} · {user_name}"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the goal target weight (kg) for this exercise and user."""
+        goal = self._coordinator.get_user_strength_goals(self._user_id).get(
+            self._exercise_id
+        )
+        if not goal:
+            return None
+        return float(goal.get("target_weight"))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose user/exercise/goal details for frontend discovery."""
+        goal = self._coordinator.get_user_strength_goals(self._user_id).get(
+            self._exercise_id, {}
+        )
+        return {
+            "user_id": self._user_id,
+            "user_name": self._coordinator.user_display_name(self._user_id),
+            "exercise_id": self._exercise_id,
+            "exercise_name": self._coordinator.exercise_display_name(
+                self._exercise_id
+            ),
+            "target_weight": goal.get("target_weight"),
+            "target_reps": goal.get("target_reps"),
+            "is_goal": True,
+            "is_strength_goal": True,
+        }
+
+
+def _build_per_user_strength_goal_entities(
+    coordinator: HAFitnessCoordinator, entry: ConfigEntry, user: dict[str, Any]
+) -> list[SensorEntity]:
+    """Build one strength-goal sensor per saved goal for one user (lazy)."""
+    goals = coordinator.get_user_strength_goals(user["id"])
+    return [
+        HAFitnessStrengthGoalSensor(coordinator, entry, user, exercise_id)
+        for exercise_id in goals
+    ]
+
+
 def _build_per_user_body_metric_entities(
     coordinator: HAFitnessCoordinator, entry: ConfigEntry, user: dict[str, Any]
 ) -> list[SensorEntity]:
@@ -2558,6 +2664,7 @@ class HAFitnessPerUserExerciseSensor(_HAFitnessSensorBase):
             "exercise_name": self._coordinator.exercise_display_name(
                 self._exercise_id
             ),
+            "field": self._field,
         }
 
 

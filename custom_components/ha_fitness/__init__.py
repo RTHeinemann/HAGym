@@ -98,10 +98,13 @@ from .const import (
     SERVICE_SET_BODYWEIGHT,
     SERVICE_SAVE_BODY_MEASUREMENT,
     SERVICE_SAVE_BODY_GOAL,
+    SERVICE_SAVE_STRENGTH_GOAL,
     SERVICE_BIND_USER,
     SERVICE_SET_USER_DISPLAY_NAME,
     SERVICE_SET_DOBBEL_ZAEHLEN,
     ATTR_BODYWEIGHT,
+    ATTR_TARGET_WEIGHT,
+    ATTR_TARGET_REPS,
     ATTR_HEIGHT_CM,
     ATTR_BODY_FAT_PCT,
     ATTR_MUSCLE_MASS_KG,
@@ -436,6 +439,43 @@ def _register_services(hass: HomeAssistant) -> None:
             await coordinator.async_save_body_goal(
                 goals=goals, context_user_id=context_user_id, source=source
             )
+
+
+    async def handle_save_strength_goal(call: ServiceCall) -> None:
+        """Save one per-user strength goal (target weight x target reps)."""
+        exercise: str = (call.data.get(ATTR_EXERCISE) or "").strip()
+        target_weight = float(call.data.get(ATTR_TARGET_WEIGHT) or 0)
+        target_reps = int(call.data.get(ATTR_TARGET_REPS) or 0)
+        context_user_id: str | None = (
+            _optional_str(call.data.get(ATTR_USER_ID)) or call.context.user_id
+        )
+        source = (call.data.get(ATTR_SOURCE) or "manual").strip() or "manual"
+
+        errors: list[str] = []
+        if not exercise:
+            errors.append("Exercise must not be empty.")
+        if target_weight <= 0:
+            errors.append("Target weight must be > 0 kg.")
+        if target_reps < 1:
+            errors.append("Target reps must be >= 1.")
+        if errors:
+            message = " ".join(errors)
+            _LOGGER.warning(
+                "HAGym save_strength_goal service validation failed: %s", message
+            )
+            raise HomeAssistantError(message)
+
+        for coordinator in _all_coordinators():
+            try:
+                await coordinator.async_save_strength_goal(
+                    exercise=exercise,
+                    target_weight=target_weight,
+                    target_reps=target_reps,
+                    context_user_id=context_user_id,
+                    source=source,
+                )
+            except ValueError as err:
+                raise HomeAssistantError(str(err)) from err
 
 
     async def handle_set_user_display_name(call: ServiceCall) -> None:
@@ -1449,6 +1489,21 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Optional(ATTR_BODY_FAT_PCT): vol.Coerce(float),
                 vol.Optional(ATTR_MUSCLE_MASS_KG): vol.Coerce(float),
                 vol.Optional(ATTR_VISCERAL_FAT_LEVEL): vol.Coerce(float),
+                vol.Optional(ATTR_SOURCE): cv.string,
+            }
+        ),
+    )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SAVE_STRENGTH_GOAL,
+        handle_save_strength_goal,
+        schema=vol.Schema(
+            {
+                vol.Required(ATTR_EXERCISE): cv.string,
+                vol.Required(ATTR_TARGET_WEIGHT): vol.Coerce(float),
+                vol.Required(ATTR_TARGET_REPS): vol.Coerce(int),
+                vol.Optional(ATTR_USER_ID): cv.string,
                 vol.Optional(ATTR_SOURCE): cv.string,
             }
         ),

@@ -48,7 +48,7 @@ class TestMigrationV13:
             ).fetchone()
             assert row is not None
             version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-            assert version == 16
+            assert version == 17
 
     def test_backfill_from_legacy_column(self, tmp_path):
         # Simulate a v12 database: exercises with legacy equipment_id, no links yet.

@@ -43,7 +43,7 @@ def store(tmp_path):
 
 class TestMigrationV14:
     def test_schema_version_bumped(self):
-        assert _mig_mod.SCHEMA_VERSION == 16
+        assert _mig_mod.SCHEMA_VERSION == 17
 
     def test_creates_table_and_version(self, tmp_path):
         conn = sqlite3.connect(":memory:")
@@ -59,7 +59,7 @@ class TestMigrationV14:
         version = conn.execute(
             "SELECT MAX(version) AS v FROM schema_migrations"
         ).fetchone()["v"]
-        assert version == 16
+        assert version == 17
         conn.close()
 
     def test_idempotent(self, tmp_path):
@@ -70,7 +70,7 @@ class TestMigrationV14:
         version = conn.execute(
             "SELECT MAX(version) AS v FROM schema_migrations"
         ).fetchone()["v"]
-        assert version == 16
+        assert version == 17
         conn.close()
 
 

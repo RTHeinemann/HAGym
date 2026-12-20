@@ -15,7 +15,7 @@ from .const import (
     LEGACY_USER_NAME,
 )
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 
 def apply_migrations(conn: sqlite3.Connection) -> None:
@@ -86,6 +86,9 @@ def apply_migrations(conn: sqlite3.Connection) -> None:
 
     if current_version < 16:
         _apply_v16(conn)
+
+    if current_version < 17:
+        _apply_v17(conn)
 
 
 def _apply_v1(conn: sqlite3.Connection) -> None:
@@ -827,6 +830,35 @@ def _apply_v16(conn: sqlite3.Connection) -> None:
     conn.execute(
         "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
         (16, now),
+    )
+
+
+def _apply_v17(conn: sqlite3.Connection) -> None:
+    """Add per-user strength goals (target weight x target reps, one row per exercise).
+
+    Long format mirrors body_metric_goals: one row per (user, exercise) with the
+    current strength target. Goals are upserted by the save_strength_goal
+    service. Target design (Lucas, 20.12.2026): Gewicht x Wiederholungen.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS strength_goals (
+            user_id TEXT NOT NULL,
+            exercise_id TEXT NOT NULL,
+            target_weight REAL NOT NULL,
+            target_reps INTEGER NOT NULL,
+            updated_at TEXT NOT NULL,
+            source TEXT,
+            PRIMARY KEY(user_id, exercise_id),
+            FOREIGN KEY(user_id) REFERENCES users(id)
+        )
+        """
+    )
+
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
+        (17, now),
     )
 
 

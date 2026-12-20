@@ -229,9 +229,12 @@ class HAFitnessCoordinator:
         self._user_body_metrics: dict[str, dict[str, float]] = {}
         # Per-user body metric goals (target values): {user_id: {metric: target_value}}
         self._user_body_goals: dict[str, dict[str, float]] = {}
+        # Per-user strength goals (target weight x reps): {user_id: {exercise_id: {target_weight, target_reps}}}
+        self._user_strength_goals: dict[str, dict[str, dict[str, float]]] = {}
         self._listeners: list[Callable[[], None]] = []
         self._entity_adder = None  # Callable[[str], Awaitable[None]] | None; see set_runtime_entity_adder
         self._goal_entity_adder = None  # Callable[[str], Awaitable[None]] | None; see set_runtime_goal_entity_adder
+        self._strength_goal_entity_adder = None  # Callable[[str], Awaitable[None]] | None; see set_runtime_strength_goal_entity_adder
         self._pending_confirmation_action: str | None = None
         self._pending_confirmation_expires_at: datetime | None = None
         self._confirmation_timeout_seconds: int = 10
@@ -1022,6 +1025,49 @@ class HAFitnessCoordinator:
     def get_user_body_goals(self, user_id: str) -> dict[str, float]:
         """Return all goal target values for a user as {metric: target_value}."""
         return dict(self._user_body_goals.get(user_id, {}))
+
+    def get_user_strength_goals(self, user_id: str) -> dict[str, dict[str, float]]:
+        """Return all strength goals for a user as {exercise_id: {target_weight, target_reps}}."""
+        return {
+            exercise_id: dict(goal)
+            for exercise_id, goal in self._user_strength_goals.get(user_id, {}).items()
+        }
+
+    async def async_save_strength_goal(
+        self,
+        exercise: str,
+        target_weight: float,
+        target_reps: int,
+        context_user_id: str | None = None,
+        source: str = "manual",
+    ) -> str:
+        """Persist one per-user strength goal (target weight x reps) and refresh caches.
+
+        The exercise is resolved by name or id (same resolution as save_set);
+        an unknown exercise raises ValueError so the service layer can turn it
+        into a HomeAssistantError. Goals are stored exclusively in
+        strength_goals; they never touch the set history.
+        """
+        user_id = await self.resolve_user_id(context_user_id)
+        exercise_id = self.exercise_id_from_input(exercise)
+        if exercise_id is None:
+            raise ValueError(f"Unknown exercise: {exercise}")
+        weight = float(target_weight)
+        reps = int(target_reps)
+        if weight <= 0:
+            raise ValueError("Target weight must be > 0 kg.")
+        if reps < 1:
+            raise ValueError("Target reps must be >= 1.")
+        await self._store.async_set_strength_goal(
+            user_id, exercise_id, weight, reps, source
+        )
+        self._user_strength_goals.setdefault(user_id, {})[exercise_id] = {
+            "target_weight": weight,
+            "target_reps": float(reps),
+        }
+        self._notify_listeners()
+        await self._notify_strength_goal_entity_adder(user_id)
+        return user_id
 
     async def async_save_body_goal(
         self,
@@ -2825,6 +2871,21 @@ class HAFitnessCoordinator:
         """Register callback that adds goal entities when a new goal is saved."""
         self._goal_entity_adder = adder
 
+    def set_runtime_strength_goal_entity_adder(self, adder) -> None:
+        """Register callback that adds strength-goal entities when a new goal is saved."""
+        self._strength_goal_entity_adder = adder
+
+    async def _notify_strength_goal_entity_adder(self, user_id: str) -> None:
+        """Let the entity platform add strength-goal entities for one user."""
+        if self._strength_goal_entity_adder is None:
+            return
+        try:
+            await self._strength_goal_entity_adder(user_id)
+        except Exception as err:  # pragma: no cover - defensive
+            _LOGGER.warning(
+                "HAGym strength goal entity adder failed for %s: %s", user_id, err
+            )
+
     async def _notify_goal_entity_adder(self, user_id: str) -> None:
         """Let the entity platform add goal entities for one user."""
         if self._goal_entity_adder is None:
@@ -3114,6 +3175,9 @@ class HAFitnessCoordinator:
             )
             self._user_body_goals[user["id"]] = (
                 await self._store.async_get_body_goals(user["id"])
+            )
+            self._user_strength_goals[user["id"]] = (
+                await self._store.async_get_strength_goals(user["id"])
             )
 
         if self._selected_user_id is None and self._current_user_id is not None:
