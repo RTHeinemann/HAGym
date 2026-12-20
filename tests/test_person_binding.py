@@ -760,6 +760,7 @@ class TestUserBodyweightNumber:
         coord.get_user_bodyweight = MagicMock(
             side_effect=lambda uid: coord._user_bodyweights.get(uid)
         )
+        coord.user_display_name = MagicMock(side_effect=lambda uid: uid)
         coord.async_set_user_bodyweight = AsyncMock()
         entry = MagicMock()
         entry.entry_id = "entry-1"

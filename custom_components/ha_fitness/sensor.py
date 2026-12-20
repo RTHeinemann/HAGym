@@ -2221,7 +2221,7 @@ class HAFitnessBodyMetricSensor(_HAFitnessSensorBase):
     def name(self) -> str:
         """Append the owning user so per-user entities are distinguishable in lists."""
         base = super().name or ""
-        return f"{base} · {self._user_name}" if self._user_name else base
+        return f"{base} · {self._coordinator.user_display_name(self._user_id)}"
 
     @property
     def native_value(self) -> float | None:
@@ -2233,7 +2233,7 @@ class HAFitnessBodyMetricSensor(_HAFitnessSensorBase):
         """Expose user_id, user_name and metric in the state attributes panel."""
         return {
             "user_id": self._user_id,
-            "user_name": self._user_name,
+            "user_name": self._coordinator.user_display_name(self._user_id),
             "metric": self._metric_key,
         }
 
@@ -2294,7 +2294,7 @@ class HAFitnessBodyGoalSensor(_HAFitnessSensorBase):
     def name(self) -> str:
         """Append the owning user so per-user entities are distinguishable in lists."""
         base = super().name or ""
-        return f"{base} · {self._user_name}" if self._user_name else base
+        return f"{base} · {self._coordinator.user_display_name(self._user_id)}"
 
     @property
     def native_value(self) -> float | None:
@@ -2306,7 +2306,7 @@ class HAFitnessBodyGoalSensor(_HAFitnessSensorBase):
         """Expose user_id, user_name, metric and is_goal for frontend discovery."""
         return {
             "user_id": self._user_id,
-            "user_name": self._user_name,
+            "user_name": self._coordinator.user_display_name(self._user_id),
             "metric": self._metric_key,
             "is_goal": True,
         }
@@ -2411,7 +2411,7 @@ class HAFitnessPerUserSensor(_HAFitnessSensorBase):
         stats = self._user_stats
         attrs: dict[str, Any] = {
             "user_id": self._user_id,
-            "user_name": self._user_name,
+            "user_name": self._coordinator.user_display_name(self._user_id),
         }
         if self._metric_key in ("total_volume", "weekly_volume"):
             attrs["weekly_volume"] = stats.get("weekly_volume")

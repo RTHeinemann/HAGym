@@ -985,6 +985,39 @@ class HAFitnessCoordinator:
         """Return the newest body metric value for a user, or None."""
         return self._user_body_metrics.get(user_id, {}).get(metric)
 
+    def user_display_name(self, user_id: str) -> str:
+        """Return the current display name for a user lane (live lookup).
+
+        Chain: HAGym users-table display_name -> HA user name/username -> id.
+        Keeps renames (set_user_display_name) visible in entity attributes
+        and cards without a restart.
+        """
+        for row in self._users:
+            if row.get("id") == user_id:
+                name = row.get("display_name")
+                if name:
+                    return str(name)
+        ha_user = self._get_ha_user(user_id)
+        if ha_user is not None:
+            name = getattr(ha_user, "name", None) or self._ha_username(ha_user)
+            if name:
+                return str(name)
+        return user_id
+
+    async def async_set_user_display_name(self, user_id: str, display_name: str) -> None:
+        """Set the display name for one HAGym user lane.
+
+        Lanes without a matching HA user (legacy/unbound) show this name in
+        entities and cards. Lanes with an HA user keep the HA name as source
+        of truth (refresh_users_from_ha re-syncs on startup).
+        """
+        await self._store.async_upsert_user(user_id, display_name, None)
+        for row in self._users:
+            if row.get("id") == user_id:
+                row["display_name"] = display_name
+                break
+        self._notify_listeners()
+
     def get_user_body_goals(self, user_id: str) -> dict[str, float]:
         """Return all goal target values for a user as {metric: target_value}."""
         return dict(self._user_body_goals.get(user_id, {}))

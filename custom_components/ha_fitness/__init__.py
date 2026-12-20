@@ -98,6 +98,7 @@ from .const import (
     SERVICE_SAVE_BODY_MEASUREMENT,
     SERVICE_SAVE_BODY_GOAL,
     SERVICE_BIND_USER,
+    SERVICE_SET_USER_DISPLAY_NAME,
     SERVICE_SET_DOBBEL_ZAEHLEN,
     ATTR_BODYWEIGHT,
     ATTR_HEIGHT_CM,
@@ -434,6 +435,18 @@ def _register_services(hass: HomeAssistant) -> None:
             await coordinator.async_save_body_goal(
                 goals=goals, context_user_id=context_user_id, source=source
             )
+
+
+    async def handle_set_user_display_name(call: ServiceCall) -> None:
+        """Set the display name for one HAGym user lane (stored override)."""
+        user_id = (call.data.get(ATTR_USER_ID) or "").strip()
+        display_name = (call.data.get("display_name") or "").strip()
+        if not user_id:
+            raise HomeAssistantError("user_id is required.")
+        if not display_name:
+            raise HomeAssistantError("display_name is required.")
+        for coordinator in _all_coordinators():
+            await coordinator.async_set_user_display_name(user_id, display_name)
 
 
     async def handle_set_doppel_zaehlen(call: ServiceCall) -> None:
@@ -1433,6 +1446,18 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Optional(ATTR_MUSCLE_MASS_KG): vol.Coerce(float),
                 vol.Optional(ATTR_VISCERAL_FAT_LEVEL): vol.Coerce(float),
                 vol.Optional(ATTR_SOURCE): cv.string,
+            }
+        ),
+    )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_USER_DISPLAY_NAME,
+        handle_set_user_display_name,
+        schema=vol.Schema(
+            {
+                vol.Required(ATTR_USER_ID): cv.string,
+                vol.Required("display_name"): cv.string,
             }
         ),
     )

@@ -52,6 +52,7 @@ def _goal_coordinator() -> "_coord_mod.HAFitnessCoordinator":
     coord._user_body_goals = {}
     coord._goal_entity_adder = None
     coord._listeners = []
+    coord._users = [{"id": "u1", "display_name": "Lucas"}]
     coord._store = MagicMock()
     coord._store.async_set_body_goal = AsyncMock()
     coord.resolve_user_id = AsyncMock(return_value="u1")

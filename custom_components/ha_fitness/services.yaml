@@ -1070,3 +1070,22 @@ save_body_goal:
       example: "manual"
       selector:
         text:
+
+set_user_display_name:
+  name: Set User Display Name
+  description: Sets the display name for one HAGym user lane. Useful for lanes without a matching HA user (legacy/unbound); HA-user lanes keep the HA name as source of truth.
+  fields:
+    user_id:
+      name: User ID
+      description: HAGym user lane id (16-hex or lane key).
+      required: true
+      example: "e0bb7713fa8b405bbe2a787eb65bd228"
+      selector:
+        text:
+    display_name:
+      name: Display Name
+      description: Human-readable name shown in entities and cards.
+      required: true
+      example: "Lucas"
+      selector:
+        text:

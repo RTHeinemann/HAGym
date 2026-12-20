@@ -288,7 +288,7 @@ class HAFitnessUserBodyweightNumber(_HAFitnessNumberBase):
     def name(self) -> str:
         """Append the owning user so per-user entities are distinguishable in lists."""
         base = super().name or ""
-        return f"{base} · {self._user_name}" if self._user_name else base
+        return f"{base} · {self._coordinator.user_display_name(self._user_id)}"
 
     @property
     def native_value(self) -> float | None:
@@ -300,4 +300,4 @@ class HAFitnessUserBodyweightNumber(_HAFitnessNumberBase):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Expose user_id, user_name and metric in the state attributes panel."""
-        return {"user_id": self._user_id, "user_name": self._user_name, "metric": "bodyweight"}
+        return {"user_id": self._user_id, "user_name": self._coordinator.user_display_name(self._user_id), "metric": "bodyweight"}
