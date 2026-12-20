@@ -2199,6 +2199,12 @@ class HAFitnessBodyMetricSensor(SensorEntity):
         self.async_write_ha_state()
 
     @property
+    def name(self) -> str:
+        """Append the owning user so per-user entities are distinguishable in lists."""
+        base = super().name or ""
+        return f"{base} · {self._user_name}" if self._user_name else base
+
+    @property
     def native_value(self) -> float | None:
         """Return the newest value for this metric and user."""
         return self._coordinator.get_user_body_metric(self._user_id, self._metric_key)
@@ -2340,6 +2346,12 @@ class HAFitnessBodyweightNumber(NumberEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         self.async_write_ha_state()
+
+    @property
+    def name(self) -> str:
+        """Append the owning user so per-user entities are distinguishable in lists."""
+        base = super().name or ""
+        return f"{base} · {self._user_name}" if self._user_name else base
 
     @property
     def native_value(self) -> float | None:
