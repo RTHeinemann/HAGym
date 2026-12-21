@@ -592,7 +592,7 @@ exercises:
       - {group: traps,      role: secondary, weight_factor: 0.3}
     sort_order: 200
     source: myprotein-ruecken
-    notes: "Körpergewicht; ggf. Zusatzgewicht. Equipment squat_rack gemappt (Racks haben oft Klimmzugstange) — eigene Stange? → Equipment-Eintrag nachlegen (offene Frage)."
+    notes: "Körpergewicht; ggf. Zusatzgewicht. Equipment klimmzugstange (Lucas 20.12.: Sprossenwand mit Klimmzugstange; 21.12. bestätigt)."
 
   # 26) Schulterzucken (eigene Auswahl — klassische Trapez-Übung, nicht in
   #     den Quellenartikeln enthalten)
@@ -716,7 +716,7 @@ exercises:
       - {group: glutes,    role: secondary, weight_factor: 0.5}
     sort_order: 330
     source: holdstrong-popo
-    notes: "Fußschlaufe am Kabelzug: Bein seitlich away führen, kontrolliert zurück. Abduktoren-Gerät nicht im Katalog (offene Frage)."
+    notes: "Fußschlaufe am Kabelzug: Bein seitlich führen, kontrolliert zurück. Lucas 21.12.: kein Abduktoren-Gerät im Bestand → Kabelzug-Mapping (cable_tower) bleibt."
 
   # --- Brust (Quelle: holdstrong-brust) ---
 
@@ -782,14 +782,14 @@ exercises:
     name_en: "Dips"
     metric_type: strength
     muscle_group: chest
-    equipment_ids: [squat_rack]
+    equipment_ids: []
     muscles:
       - {group: chest,     role: primary,   weight_factor: 1.0}
       - {group: triceps,   role: secondary, weight_factor: 0.5}
       - {group: shoulders, role: secondary, weight_factor: 0.35}
     sort_order: 440
     source: holdstrong-brust
-    notes: "Brustfokussiert via Vorneigung des Oberkörpers; Ellbogen nicht komplett strecken. Equipment-Frage (Parallelbarren/Rack-Aufsatz?) — aktuell squat_rack gemappt."
+    notes: "Brustfokussiert via Vorneigung des Oberkörpers; Ellbogen nicht komplett strecken. Lucas 21.12.: keine Dips-Stangen/Rack-Aufsätze im Bestand → equipment_ids leer (Übung bleibt variations-neutral im Katalog; save_set löst equipment=NONE auf)."
 
   # ---- Ausdauer (Lucas-Altrag 19.12.: Crosstrainer + Laufen/Radfahren/Schwimmen) ----
   # metric_type=cardio: Dauer Pflicht (load = Minuten × Intensitätsfaktor),
