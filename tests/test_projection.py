@@ -247,6 +247,45 @@ class TestDataBasisProjection:
         assert out["status"] == "blocked"
         assert out["sessions"] is None
 
+    def test_level2_regularity_cap_blocks_level3(self):
+        # LIVE-Entdeckung 21.12.: Level 2 kann VOM CV-CAP kommen (Lucas:
+        # CV 1.62 > 1.0), nicht vom Umfang. Umfang erfüllt (110 Sätze,
+        # 26 Tage, 13 Wo) -> Deficits 0/0/0, aber reg_capped => BLOCKED.
+        sets = [_row(days_ago=d) for d in (0, 4, 8, 12)]
+        out = _proj_mod.project_data_basis(
+            level=2,
+            pattern=_pattern(total_sets=110, distinct_days=26, weeks_span=13.0, cv=1.62),
+            recent_sets=sets,
+            now=NOW,
+        )
+        assert out["status"] == "blocked"
+        assert out["next_level"] == 3
+        assert out["deficits"] == {"sets": 0, "days": 0, "weeks": 0.0}
+        assert "CV" in out["message_de"]
+        # Keine erfundene Session-Zahl.
+        assert out["sessions"] is None
+
+    def test_level2_regularity_cap_inactive_message(self):
+        # Inaktiv-Fenster + CV-Cap: Message nennt den Regelmäßigkeits-Engpass.
+        out = _proj_mod.project_data_basis(
+            level=2, pattern=_pattern(cv=1.62), recent_sets=[], now=NOW
+        )
+        assert out["status"] == "inactive"
+        assert "CV" in out["message_de"]
+
+    def test_level2_no_cap_when_cv_within_limit(self):
+        # CV <= Cap => kein Cap-Verhalten; alter Pfad bleibt (projected).
+        sets = [_row(days_ago=d) for d in (0, 4, 8, 12, 16, 20, 24, 27)]
+        out = _proj_mod.project_data_basis(
+            level=2,
+            pattern=_pattern(total_sets=60, distinct_days=12, weeks_span=6.0, cv=0.5),
+            recent_sets=sets,
+            now=NOW,
+        )
+        assert out["status"] == "projected"
+        assert out["next_level"] == 3
+        assert "CV" not in out["message_de"] or "CV ≤" not in out["message_de"]
+
     def test_weeks_deficit_can_be_bottleneck(self):
         # Sätze + Tage erfüllt, aber Wochen-Spanne zu kurz -> Wochen-Bottleneck.
         sets = [_row(days_ago=d) for d in (0, 4, 8, 12, 16, 20, 24, 27)]

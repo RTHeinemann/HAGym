@@ -34,7 +34,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from .strength import DATA_QUALITY_L2, DATA_QUALITY_L3, estimate_1rm
+from .strength import (
+    DATA_QUALITY_L2,
+    DATA_QUALITY_L3,
+    DATA_QUALITY_L3_MAX_REGULARITY_CV,
+    estimate_1rm,
+)
 
 # --------------------------------------------------------------------------- #
 # Status-Konstanten (stabil für Automationen/UI)
@@ -374,6 +379,17 @@ def project_data_basis(
     distinct_days = int(pattern.get("distinct_days") or 0)
     weeks_span = _to_float(pattern.get("weeks_span")) or 0.0
 
+    # Regularitäts-Cap (Lucas' Level 3): CV > Cap deckelt auf Level 2 —
+    # dann ist Regelmäßigkeit der EINZIGE Bottleneck, nicht der Umfang.
+    # (LIVE-entdeckt 21.12.: Lucas' Level 2 stammt aus dem CV-Cap 1.62,
+    # nicht aus fehlenden Sätzen/Tagen/Wochen.)
+    reg_cv = _to_float(pattern.get("regularity_cv"))
+    reg_capped = (
+        level == 2
+        and reg_cv is not None
+        and reg_cv > DATA_QUALITY_L3_MAX_REGULARITY_CV
+    )
+
     sets_def = max(0, int(thresholds["sets"]) - total_sets)
     days_def = max(0, int(thresholds["days"]) - distinct_days)
     weeks_def = max(0.0, float(thresholds["weeks"]) - weeks_span)
@@ -394,10 +410,17 @@ def project_data_basis(
     sets_per_week = strength_sets / (cfg.recent_window_days / 7.0)
 
     if freq_per_week <= 0:
+        cap_txt = (
+            " Zusätzlich braucht Level 3 einen regelmäßigen Rhythmus "
+            f"(CV ≤ {DATA_QUALITY_L3_MAX_REGULARITY_CV:.1f}; aktuell CV "
+            f"{reg_cv:.2f}) — Umfang reicht schon, Regelmäßigkeit ist der Engpass."
+            if reg_capped
+            else ""
+        )
         base["status"] = STATUS_INACTIVE
         base["message_de"] = (
             "Kein Training im aktuellen Fenster — Datenlage wächst nicht. "
-            "Regelmäßig loggen, dann erscheint die Projektion."
+            "Regelmäßig loggen, dann erscheint die Projektion." + cap_txt
         )
         return base
 
@@ -417,6 +440,18 @@ def project_data_basis(
         bottleneck_weeks = max(bottleneck_weeks, sets_def / sets_per_week)
 
     if bottleneck_weeks <= 0:
+        if reg_capped:
+            # Umfang erfüllt, aber CV-Cap aktiv: nur Regelmäßigkeit kann
+            # Level 3 öffnen — keine erfundene Session-Zahl.
+            base["status"] = STATUS_BLOCKED
+            base["next_level"] = level + 1
+            base["message_de"] = (
+                f"Level 3 braucht einen regelmäßigen Rhythmus "
+                f"(CV ≤ {DATA_QUALITY_L3_MAX_REGULARITY_CV:.1f}; aktuell CV "
+                f"{reg_cv:.2f}). Umfang reicht schon — nur Regelmäßigkeit ist "
+                "der Engpass. Festere Intervalle senken den CV."
+            )
+            return base
         # Alle Deficits 0 — Level müsste eigentlich schon passt haben;
         # defensiv trotzdem eine honest-Antwort.
         base["status"] = STATUS_MAX_LEVEL if level >= 3 else STATUS_PROJECTED
