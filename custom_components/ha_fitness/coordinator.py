@@ -4375,6 +4375,42 @@ class HAFitnessCoordinator:
         self._notify_listeners()
         return set_id
 
+    async def _effective_set_weight(
+        self, exercise_id: str | None, weight: float, user_id: str
+    ) -> float:
+        """Phase 3a.2: körpergewicht-Übungen -> effektive Last.
+
+        Lucas-Convention 21.12.2026: gemeldetes ``weight`` ist das
+        **Zusatzgewicht** (Weste/Gurt); effektive Last =
+        KG × bodyweight_factor + gemeldetes Zusatzgewicht.
+        Nur wenn die Übung ``uses_bodyweight`` trägt. Ohne bekanntes KG
+        bleibt das gemeldete Weight unverändert (ehrlich, nicht raten).
+        """
+        if exercise_id is None or weight is None:
+            return weight
+        row = self._exercise_by_id.get(exercise_id) or {}
+        if not row.get("uses_bodyweight"):
+            return weight
+        try:
+            factor = float(row.get("bodyweight_factor") or 1.0)
+        except (TypeError, ValueError):
+            factor = 1.0
+        factor = max(0.0, min(1.0, factor))
+        bw = self._user_bodyweights.get(user_id)
+        if bw is None:
+            try:
+                user_row = await self._store.async_get_user(user_id)
+            except Exception:  # pragma: no cover - Fallback, ehrlich bleiben
+                user_row = None
+            bw = (user_row or {}).get("bodyweight")
+        if not bw:
+            _LOGGER.debug(
+                "HAGym save_set: kein Körpergewicht für Lane %s - Last nicht skaliert",
+                user_id,
+            )
+            return weight
+        return round(float(weight) + float(bw) * factor, 1)
+
     async def save_set(
         self,
         exercise: str,
@@ -4395,6 +4431,8 @@ class HAFitnessCoordinator:
                 equipment,
             )
         exercise_id = self.exercise_id_from_input(exercise)
+        # Phase 3a.2: körpergewicht-Übungen skalieren (KG × Faktor + Zusatzgewicht).
+        weight = await self._effective_set_weight(exercise_id, weight, user_id)
         exercise_display = (
             self.exercise_display_name(exercise_id) if exercise_id is not None else exercise.strip()
         )

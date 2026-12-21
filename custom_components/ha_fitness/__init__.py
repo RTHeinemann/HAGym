@@ -109,6 +109,8 @@ from .const import (
     SERVICE_SET_USER_DISPLAY_NAME,
     SERVICE_SET_DOBBEL_ZAEHLEN,
     ATTR_BODYWEIGHT,
+    ATTR_USES_BODYWEIGHT,
+    ATTR_BODYWEIGHT_FACTOR,
     ATTR_TARGET_WEIGHT,
     ATTR_TARGET_REPS,
     ATTR_HEIGHT_CM,
@@ -709,6 +711,9 @@ def _register_services(hass: HomeAssistant) -> None:
         enabled: bool = bool(call.data.get(ATTR_ENABLED, True))
         sort_order: int = int(call.data.get(ATTR_SORT_ORDER, 0))
         doppel_zaehlen: bool = bool(call.data.get(ATTR_DOBBEL_ZAEHLEN, False))
+        uses_bodyweight: bool = bool(call.data.get(ATTR_USES_BODYWEIGHT, False))
+        bodyweight_factor: float = float(call.data.get(ATTR_BODYWEIGHT_FACTOR, 1.0) or 1.0)
+        bodyweight_factor = max(0.0, min(1.0, bodyweight_factor))
 
         if not exercise_id:
             raise HomeAssistantError("exercise_id must not be empty.")
@@ -731,6 +736,8 @@ def _register_services(hass: HomeAssistant) -> None:
                 enabled=enabled,
                 sort_order=sort_order,
                 doppel_zaehlen=doppel_zaehlen,
+                uses_bodyweight=uses_bodyweight,
+                bodyweight_factor=bodyweight_factor,
                 equipment_ids=equipment_ids,
             )
 
@@ -767,6 +774,12 @@ def _register_services(hass: HomeAssistant) -> None:
         sort_order = call.data.get(ATTR_SORT_ORDER)
         raw_doppel_zaehlen = call.data.get(ATTR_DOBBEL_ZAEHLEN)
         doppel_zaehlen = bool(raw_doppel_zaehlen) if raw_doppel_zaehlen is not None else None
+        raw_uses_bodyweight = call.data.get(ATTR_USES_BODYWEIGHT)
+        uses_bodyweight = bool(raw_uses_bodyweight) if raw_uses_bodyweight is not None else None
+        raw_bw_factor = call.data.get(ATTR_BODYWEIGHT_FACTOR)
+        bodyweight_factor: float | None = None
+        if raw_bw_factor is not None:
+            bodyweight_factor = max(0.0, min(1.0, float(raw_bw_factor)))
 
         if (
             name_en is None
@@ -778,6 +791,8 @@ def _register_services(hass: HomeAssistant) -> None:
             and enabled is None
             and sort_order is None
             and doppel_zaehlen is None
+            and uses_bodyweight is None
+            and bodyweight_factor is None
         ):
             raise HomeAssistantError("No update fields provided for update_exercise.")
         if metric_type is not None and metric_type not in SUPPORTED_METRIC_TYPES:
@@ -797,6 +812,8 @@ def _register_services(hass: HomeAssistant) -> None:
                 enabled=bool(enabled) if enabled is not None else None,
                 sort_order=int(sort_order) if sort_order is not None else None,
                 doppel_zaehlen=doppel_zaehlen,
+                uses_bodyweight=uses_bodyweight,
+                bodyweight_factor=bodyweight_factor,
             )
             if not updated:
                 raise HomeAssistantError(f"Exercise '{exercise_id}' not found or unchanged.")
@@ -1284,6 +1301,8 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Optional(ATTR_ENABLED): cv.boolean,
                 vol.Optional(ATTR_SORT_ORDER): vol.Coerce(int),
                 vol.Optional(ATTR_DOBBEL_ZAEHLEN): cv.boolean,
+                vol.Optional(ATTR_USES_BODYWEIGHT): cv.boolean,
+                vol.Optional(ATTR_BODYWEIGHT_FACTOR): vol.Coerce(float),
             }
         ),
     )
@@ -1314,6 +1333,8 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Optional(ATTR_ENABLED): cv.boolean,
                 vol.Optional(ATTR_SORT_ORDER): vol.Coerce(int),
                 vol.Optional(ATTR_DOBBEL_ZAEHLEN): cv.boolean,
+                vol.Optional(ATTR_USES_BODYWEIGHT): cv.boolean,
+                vol.Optional(ATTR_BODYWEIGHT_FACTOR): vol.Coerce(float),
             }
         ),
     )

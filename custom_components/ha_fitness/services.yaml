@@ -24,7 +24,7 @@ finish_workout:
 
 save_set:
   name: Save Set
-  description: Logs a completed exercise set for the calling Home Assistant user context. Exercise can be an exercise_id or a display name. Equipment is stored from active equipment selection or mapped from the exercise, unless an explicit equipment reference (id or name) is given. If no workout is active for that user, an implicit workout is created and finished automatically.
+  description: Logs a completed exercise set for the calling Home Assistant user context. Exercise can be an exercise_id or a display name. Equipment is stored from active equipment selection or mapped from the exercise, unless an explicit equipment reference (id or name) is given. If no workout is active for that user, an implicit workout is created and finished automatically. For exercises flagged uses_bodyweight (e.g. push-ups, pull-ups, dips), the stored weight is the EFFECTIVE load: bodyweight × bodyweight_factor + reported weight — the reported weight is treated as ADDED weight (e.g. a weighted vest), and bodyweight comes from the user's current body-weight lane. Without a known bodyweight the reported weight is stored unchanged (honest, no guessing).
   fields:
     exercise:
       name: Exercise
@@ -35,7 +35,7 @@ save_set:
         text:
     weight:
       name: Weight
-      description: Weight used (in kg or lb, as preferred).
+      description: Weight used (in kg or lb, as preferred). For uses_bodyweight exercises this is the ADDED weight on top of bodyweight × bodyweight_factor.
       required: true
       example: 80
       selector:

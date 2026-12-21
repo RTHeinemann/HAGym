@@ -42,6 +42,8 @@ EQUIPMENT_CATALOG = {
 def _make_coordinator(**overrides) -> "_coord_mod.HAFitnessCoordinator":
     """Coordinator instance without __init__ (pattern from test_person_binding)."""
     coord = _coord_mod.HAFitnessCoordinator.__new__(_coord_mod.HAFitnessCoordinator)
+    coord._exercise_by_id = {}
+    coord._user_bodyweights = {}
     coord._equipment_by_id = dict(EQUIPMENT_CATALOG)
     coord._entity_adder = None
     coord._listeners = []

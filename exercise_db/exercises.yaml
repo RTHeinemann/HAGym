@@ -20,6 +20,11 @@
 #   name_de        (Pflicht)  deutscher Anzeigename (NEUTRAL — ohne Equipment!)
 #   name_en        (Pflicht)  englischer Anzeigename (neutral)
 #   metric_type    strength | bodyweight | duration | distance | cardio | hold | custom
+#   uses_bodyweight  true|false — körpergewicht-Übung: effektive Last =
+#                    Nutzer-KG × bodyweight_factor + gemeldetes Zusatzgewicht
+#                    (Lucas-Convention 21.12.2026: gemeldetes weight = ZUSATZgewicht)
+#   bodyweight_factor 0.0..1.0 — Anteil des eigenen KG, der als Last zählt.
+#                    Quelle flaggen: gemessen (Force-Plate) vs. geschätzt!
 #   muscle_group   Legacy-Einzelfeld (primäre Gruppe; wird von HA ausgewertet)
 #   equipment_ids  Liste von Equipment-Katalog-IDs, für die die Übung logisch
 #                  passt (z.B. [langhantel, dumbbell_area, kettlebell]).
@@ -538,6 +543,8 @@ exercises:
     name_de: "Liegestütze"
     name_en: "Push Ups"
     metric_type: strength
+    uses_bodyweight: true
+    bodyweight_factor: 0.64  # gemessen: Ebben 2011 (Force-Plate, n=23), Gouvali & Boudolos 2005 (66 %), IJES 2014
     muscle_group: chest
     equipment_ids: [no_equipment]
     muscles:
@@ -583,6 +590,8 @@ exercises:
     name_de: "Klimmzüge"
     name_en: "Pull Ups"
     metric_type: strength
+    uses_bodyweight: true
+    bodyweight_factor: 1.00  # geschätzt (Mechanik-Verankerung + Coyne-JASC relative Pull-Up-Stärke); kein Force-Plate-Wert
     muscle_group: back
     equipment_ids: [klimmzugstange]
     muscles:
@@ -781,6 +790,8 @@ exercises:
     name_de: "Dips"
     name_en: "Dips"
     metric_type: strength
+    uses_bodyweight: true
+    bodyweight_factor: 0.98  # geschätzt (an Klimmzüge verankert; Coyne-JASC: relative Dip-Stärke 1,59× KG als 1RM)
     muscle_group: chest
     equipment_ids: []
     muscles:

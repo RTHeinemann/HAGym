@@ -268,6 +268,8 @@ def main() -> int:
             "metric_type": str(ex.get("metric_type") or "strength"),
             "enabled": bool(ex.get("enabled", True)),
             "sort_order": int(ex.get("sort_order", 100)),
+            "uses_bodyweight": bool(ex.get("uses_bodyweight", False)),
+            "bodyweight_factor": float(ex.get("bodyweight_factor") or 1.0),
         }
         ok, err = client.call_service("ha_fitness", "add_exercise", payload)
         if not ok:
