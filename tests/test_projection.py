@@ -418,6 +418,7 @@ def _make_coord(pattern, sets_since=None, goals=None):
     coord._store.async_get_weekly_summary = AsyncMock(return_value={})
     coord._store.async_get_user_training_pattern = AsyncMock(return_value=pattern)
     coord._store.async_get_user_sets_since = AsyncMock(return_value=sets_since or [])
+    coord._store.async_get_user_sets = AsyncMock(return_value=[])
     coord._users = [{"id": "u1"}]
     coord._user_statistics = {}
     coord._user_strength_goals = {"u1": goals or {}}

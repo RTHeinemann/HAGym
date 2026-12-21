@@ -84,6 +84,7 @@ def _profile_coordinator() -> "_coord_mod.HAFitnessCoordinator":
     coord._store.async_get_weekly_summary = AsyncMock(return_value={})
     coord._store.async_get_user_training_pattern = AsyncMock(return_value={})
     coord._store.async_get_user_sets_since = AsyncMock(return_value=[])
+    coord._store.async_get_user_sets = AsyncMock(return_value=[])
     coord.resolve_user_id = AsyncMock(return_value="u1")
     coord._notify_listeners = MagicMock()
     coord._exercise_by_id = {

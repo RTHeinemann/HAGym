@@ -37,6 +37,7 @@ from .coaching import CoachingConfig, generate_coaching_suggestions
 from .projection import ProjectionConfig, build_user_projections
 from .standards import CLASSIFIABLE_PATTERNS, normalize_sex
 from .auto_goals import build_user_strength_levels
+from .history_funfacts import build_history_funfacts
 
 _LOGGER = logging.getLogger(__name__)
 _ANALYTICS_TOP_LIMIT = 20
@@ -3799,9 +3800,12 @@ class HAFitnessCoordinator:
                 now_utc - timedelta(days=_COACHING_CONFIG.baseline_window_days)
             ).isoformat()
             recent_sets = await self._store.async_get_user_sets_since(uid, since_iso)
+            # --- Phase 3a.1: persönliche-Historie-Funfacts (komplette Historie) ---
+            all_sets = await self._store.async_get_user_sets(uid)
             goals = self.get_user_strength_goals(uid)
             bodyweight = self._user_bodyweights.get(uid)
             name_ids = {str(r.get("exercise_id") or "").strip() for r in recent_sets}
+            name_ids |= {str(r.get("exercise_id") or "").strip() for r in all_sets}
             name_ids |= {str(k) for k in goals}
             name_ids.discard("")
             exercise_names = {
@@ -3838,6 +3842,9 @@ class HAFitnessCoordinator:
                 bodyweight=bodyweight,
                 ref_year=now_utc.year,
             )
+            history_funfacts = build_history_funfacts(
+                all_sets, exercise_names=exercise_names, now=now_utc
+            )
             coaching_suggestions = generate_coaching_suggestions(
                 level=dq["level"],
                 pattern=dq,
@@ -3862,6 +3869,7 @@ class HAFitnessCoordinator:
                 },
                 "projections": projections,
                 "strength_levels": strength_levels,
+                "history_funfacts": history_funfacts,
             }
         self._user_statistics = new_stats
 
@@ -3912,6 +3920,19 @@ class HAFitnessCoordinator:
         if projections:
             return projections
         return {"strength_goals": {}, "data_basis": {}, "generated_at": None}
+
+    def get_user_history_funfacts(self, user_id: str) -> dict[str, Any]:
+        """Return the Phase-3a.1 history-funfact bundle for one user lane.
+
+        Shape: {"generated_at": iso|None, "user_facts": [str],
+        "by_exercise": {exercise_id: {...}}}. Empty defaults when the stats
+        cache has no entry yet.
+        """
+        stats = self._user_statistics.get(user_id) or {}
+        hf = stats.get("history_funfacts")
+        if hf:
+            return hf
+        return {"generated_at": None, "user_facts": [], "by_exercise": {}}
 
     async def async_refresh_exercise_metric_statistics(
         self,

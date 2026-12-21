@@ -319,6 +319,15 @@ class HAFitnessStore:
             self._get_user_sets_since, user_id, since_iso
         )
 
+    async def async_get_user_sets(self, user_id: str) -> list[dict[str, Any]]:
+        """Return ALL set rows of one user lane (full history, Phase 3a.1).
+
+        Ordered created_at ASC, id ASC — same convention as
+        async_get_user_sets_since, without the lower time bound. Used by the
+        persönliche-Historie-Funfacts (history_funfacts).
+        """
+        return await self._hass.async_add_executor_job(self._get_user_sets, user_id)
+
     async def async_upsert_user(
         self,
         user_id: str,
@@ -1872,6 +1881,18 @@ class HAFitnessStore:
         """
         with self._connect() as conn:
             rows = conn.execute(sql, (user_id, since_iso)).fetchall()
+            return [_row_to_dict(row) for row in rows if row is not None]
+
+    def _get_user_sets(self, user_id: str) -> list[dict[str, Any]]:
+        """ALL set rows of one user lane (full history, Phase 3a.1)."""
+        sql = """
+            SELECT exercise_id, weight, reps, rpe, metric_type, created_at
+            FROM set_logs
+            WHERE user_id = ?
+            ORDER BY created_at ASC, id ASC
+        """
+        with self._connect() as conn:
+            rows = conn.execute(sql, (user_id,)).fetchall()
             return [_row_to_dict(row) for row in rows if row is not None]
 
     def _get_user_training_pattern(self, user_id: str) -> dict[str, Any]:

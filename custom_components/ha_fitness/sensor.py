@@ -2514,6 +2514,13 @@ class HAFitnessUserStrengthLevelSensor(_HAFitnessSensorBase):
             "profile_set": bool(profile),
             "profile_sex": profile.get("sex"),
             "profile_birth_year": profile.get("birth_year"),
+            # Phase 3a.1: persönliche-Historie-Funfacts für dieses Muster.
+            "history_funfacts": (
+                self._coordinator.get_user_history_funfacts(self._user_id)
+                .get("by_exercise", {})
+                .get(self._pattern, {})
+                .get("funfacts", [])
+            ),
         }
 
 

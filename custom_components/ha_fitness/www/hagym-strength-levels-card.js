@@ -11,7 +11,7 @@
   //      Perzentil-Aussage nur wenn ≥50)
   //   ③ Familien-Vergleich (Mini-Pips)
   // Alle Daten aus den HAFitnessUserStrengthLevelSensor-Entities — kein Backend-Change.
-  const HAGYM_CARD_VERSION = "1.1.0";
+  const HAGYM_CARD_VERSION = "1.2.0";
   const HAGYM_CARD_UTILS_URL = `/hagym_static/hagym-card-utils.js?v=${HAGYM_CARD_VERSION}`;
   const HAGYM_CARD_UTILS_FALLBACK_URL = `/hagym_static/hagym-card-utils.js`;
   const FOCUS_STORAGE_KEY = "hagym.strength-levels.focusUser";
@@ -158,6 +158,10 @@
         nextLevel: num(attrs.next_level),
         nextGoalWeightKg: num(attrs.next_goal_weight_kg),
         caveat: attrs.caveat != null ? String(attrs.caveat) : "",
+        // Phase 3a.1: persönliche-Historie-Funfacts aus dem Backend.
+        historyFunfacts: Array.isArray(attrs.history_funfacts)
+          ? attrs.history_funfacts.map(String)
+          : [],
       });
       if (attrs.profile_set) user.profileSet = true;
       if (attrs.profile_sex) user.profileSex = String(attrs.profile_sex);
@@ -231,6 +235,10 @@
     if (!bundle) return facts;
     if (bundle.ratio != null) {
       facts.push(`Dein e1RM ist heute ${fmt(bundle.ratio)}× dein Körpergewicht.`);
+    }
+    // Phase 3a.1: Backend-Funfacts (seit erstem Trainingstag, persönliche Bestserie).
+    for (const fact of bundle.historyFunfacts || []) {
+      if (fact) facts.push(fact);
     }
     const rank = familyRank(users, bundle.pattern, userId);
     if (rank) {
