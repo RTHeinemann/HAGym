@@ -48,6 +48,7 @@ CAT_PROGRESSION = "progression"
 CAT_GOAL = "goal"
 CAT_DATA = "data"
 CAT_STRENGTH_PROFILE = "strength_profile"
+CAT_PROJECTION = "projection"
 
 
 @dataclass(frozen=True)
@@ -136,6 +137,7 @@ def generate_coaching_suggestions(
     exercise_names: Optional[dict[str, str]] = None,
     now: Optional[datetime] = None,
     config: Optional[CoachingConfig] = None,
+    projections: Optional[dict[str, Any]] = None,
 ) -> list[dict[str, Any]]:
     """Generate coaching suggestions for one user lane.
 
@@ -151,6 +153,10 @@ def generate_coaching_suggestions(
         exercise_names: {exercise_id: Anzeigename} für Messages.
         now: Referenzzeit (UTC); Default = jetzt.
         config: Schwellen-Overrides.
+        projections: Optionales Phase-2c-Projektions-Bundle
+            (projection.build_user_projections). Wenn übergeben, werden
+            daraus Projektions-Vorschläge abgeleitet (Kategorie
+            "projection" bzw. Datenlage-Fortschritt).
 
     Returns:
     Liste von Suggestion-Dicts, sortiert nach Severity (warnings zuerst),
@@ -439,6 +445,55 @@ def generate_coaching_suggestions(
                         },
                     )
                 )
+
+    # --- Phase 2c: Projektion "noch X Trainings bis Ziel" ------------------------
+    # Eigene Engine (projection.py) hat bereits gegatet; hier nur die
+    # Vorschlags-Kanäle füllen, damit Automationen denselben Stream
+    # (Suggestion-Liste) für Ziel- und Datenlage-Fortschritt nutzen können.
+    if projections:
+        strength_goal_projections = projections.get("strength_goals") or {}
+        for ex_id, proj in sorted(strength_goal_projections.items()):
+            if not isinstance(proj, dict) or proj.get("status") != "projected":
+                continue
+            suggestions.append(
+                _suggestion(
+                    f"projection_{ex_id}",
+                    "info",
+                    CAT_PROJECTION,
+                    str(proj.get("message_de") or ""),
+                    {
+                        "exercise_id": ex_id,
+                        "exercise_name": proj.get("exercise_name") or ex_id,
+                        "sessions_until_goal": proj.get("sessions_until_goal"),
+                        "weeks_until_goal": proj.get("weeks_until_goal"),
+                        "weekly_gain_kg": proj.get("weekly_gain_kg"),
+                        "sessions_per_week": proj.get("sessions_per_week"),
+                        "target_weight": proj.get("target_weight"),
+                        "target_reps": proj.get("target_reps"),
+                        "current_e1rm": proj.get("current_e1rm"),
+                        "required_e1rm": proj.get("required_e1rm"),
+                        "gap_kg": proj.get("gap_kg"),
+                        "long_horizon": bool(proj.get("long_horizon")),
+                    },
+                )
+            )
+        data_basis = projections.get("data_basis")
+        if isinstance(data_basis, dict) and data_basis.get("status") == "projected":
+            suggestions.append(
+                _suggestion(
+                    "data_basis_progress",
+                    "info",
+                    CAT_DATA,
+                    str(data_basis.get("message_de") or ""),
+                    {
+                        "level": data_basis.get("level"),
+                        "next_level": data_basis.get("next_level"),
+                        "sessions": data_basis.get("sessions"),
+                        "weeks": data_basis.get("weeks"),
+                        "deficits": data_basis.get("deficits"),
+                    },
+                )
+            )
 
     # --- Sortierung: warnings zuerst, dann ID (deterministisch) ---------------------
     suggestions.sort(key=lambda s: (SEVERITY_ORDER.get(s["severity"], 9), s["id"]))

@@ -59,11 +59,21 @@ def _strength_coordinator() -> "_coord_mod.HAFitnessCoordinator":
     """Coordinator instance without __init__ (pattern from test_body_goals)."""
     coord = _coord_mod.HAFitnessCoordinator.__new__(_coord_mod.HAFitnessCoordinator)
     coord._user_strength_goals = {}
+    coord._user_statistics = {}  # Phase 2c: get_user_projections liest diesen Cache
+    coord._user_bodyweights = {}  # Phase 2c: _refresh_user_statistics liest dies
     coord._strength_goal_entity_adder = None
     coord._listeners = []
     coord._users = [{"id": "u1", "display_name": "Lucas"}]
     coord._store = MagicMock()
     coord._store.async_set_strength_goal = AsyncMock()
+    # Phase 2c: async_save_strength_goal triggert _refresh_user_statistics —
+    # die Stats-Store-Methoden brauchen return-Werte (wie test_coaching_engine).
+    coord._store.async_get_total_volume = AsyncMock(return_value=0.0)
+    coord._store.async_get_set_count = AsyncMock(return_value=0)
+    coord._store.async_get_workout_count = AsyncMock(return_value=0)
+    coord._store.async_get_weekly_summary = AsyncMock(return_value={})
+    coord._store.async_get_user_training_pattern = AsyncMock(return_value={})
+    coord._store.async_get_user_sets_since = AsyncMock(return_value=[])
     coord.resolve_user_id = AsyncMock(return_value="u1")
     coord._notify_listeners = MagicMock()
     coord._exercise_by_id = {
@@ -73,6 +83,7 @@ def _strength_coordinator() -> "_coord_mod.HAFitnessCoordinator":
     coord._locale = "de"
     coord.display_name = "HAGym"
     coord.hass = MagicMock()
+    coord.hass.config.time_zone = "Europe/Berlin"
     return coord
 
 

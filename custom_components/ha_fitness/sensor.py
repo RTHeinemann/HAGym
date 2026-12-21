@@ -2406,6 +2406,10 @@ class HAFitnessStrengthGoalSensor(_HAFitnessSensorBase):
         goal = self._coordinator.get_user_strength_goals(self._user_id).get(
             self._exercise_id, {}
         )
+        projections = self._coordinator.get_user_projections(self._user_id)
+        projection = (projections.get("strength_goals") or {}).get(
+            self._exercise_id
+        )
         return {
             "user_id": self._user_id,
             "user_name": self._coordinator.user_display_name(self._user_id),
@@ -2417,6 +2421,9 @@ class HAFitnessStrengthGoalSensor(_HAFitnessSensorBase):
             "target_reps": goal.get("target_reps"),
             "is_goal": True,
             "is_strength_goal": True,
+            # Phase 2c: "noch X Trainings bis Ziel"-Projektion (None, wenn der
+            # Stats-Cache für diese Lane noch leer ist).
+            "projection": projection,
         }
 
 
@@ -2590,6 +2597,7 @@ class HAFitnessCoachingLevelSensor(_HAFitnessSensorBase):
         dq = self._coordinator.get_user_data_quality(self._user_id)
         level = int(dq.get("level", 1))
         cv = dq.get("regularity_cv")
+        projections = self._coordinator.get_user_projections(self._user_id)
         return {
             "user_id": self._user_id,
             "user_name": self._coordinator.user_display_name(self._user_id),
@@ -2610,6 +2618,8 @@ class HAFitnessCoachingLevelSensor(_HAFitnessSensorBase):
                     "sets": DATA_QUALITY_L3["sets"],
                 },
             },
+            # Phase 2c: "noch X Trainings bis Level 2/3"-Projektion.
+            "projection": projections.get("data_basis"),
         }
 
 

@@ -1,5 +1,5 @@
 (() => {
-  const HAGYM_CARD_VERSION = "1.0.0.1";
+  const HAGYM_CARD_VERSION = "1.0.0.2";
   const HAGYM_CARD_UTILS_URL = `/hagym_static/hagym-card-utils.js?v=${HAGYM_CARD_VERSION}`;
   const HAGYM_CARD_UTILS_FALLBACK_URL = "/hagym_static/hagym-card-utils.js";
   const getUtils = () => window.HAGymCardUtils;
@@ -105,6 +105,9 @@
             weight,
             reps: Number.isFinite(reps) ? reps : null,
             name: attrs.exercise_name || exerciseId,
+            // Phase 2c: "noch X Trainings bis Ziel"-Projektion (Backend:
+            // projection.py -> Sensor-Attr projection).
+            projection: attrs.projection || null,
           };
         }
         return;
@@ -186,6 +189,10 @@
       .chip-ok {
         background: color-mix(in srgb, var(--success-color, #4caf50) 18%, transparent);
         color: var(--success-color, #4caf50);
+      }
+      .chip-proj {
+        background: color-mix(in srgb, var(--info-color, #2196f3) 16%, transparent);
+        color: var(--info-color, #2196f3);
       }
       .chip-neutral {
         background: color-mix(in srgb, var(--secondary-text-color) 14%, transparent);
@@ -354,6 +361,17 @@
         chipHtml = `<span class="chip chip-neutral">${Math.round(pct * 100)} %</span>`;
       }
 
+      // Phase 2c: Projektions-Chip "noch ~X TE (~Y Wochen)".
+      const proj = goal?.projection;
+      let projChipHtml = "";
+      if (proj && proj.status === "projected") {
+        const sessions = proj.sessions_until_goal;
+        const weeks = proj.weeks_until_goal;
+        const long = proj.long_horizon ? " · langer Zeitraum" : "";
+        const tip = proj.message_de || "";
+        projChipHtml = `<span class="chip chip-proj" title="${tip}">noch ~${sessions} TE · ~${weeks} Wo${long}</span>`;
+      }
+
       let barHtml = "";
       if (pct != null) {
         const pctText = Math.round(pct * 100);
@@ -392,6 +410,7 @@
               <span class="current">${currentText}</span>
               <span class="goal">${goalText}</span>
               ${chipHtml}
+              ${projChipHtml}
               <button class="btn" title="Ziel bearbeiten"
                 onclick="this.getRootNode().host._onEditToggle('${userId}','${exerciseId}',${goal ? goal.weight : "null"},${goal && goal.reps != null ? goal.reps : "null"})">✎</button>
             </span>
@@ -427,7 +446,11 @@
         const attrs = states[entityId]?.attributes || {};
         if (!attrs.user_id || !attrs.exercise_id) continue;
         if (attrs.is_strength_goal !== true && attrs.field !== "estimated_1rm") continue;
-        parts.push(`${entityId}:${states[entityId].state}`);
+        const projPart =
+          attrs.is_strength_goal === true
+            ? `|${attrs.projection?.status || ""}:${attrs.projection?.sessions_until_goal ?? ""}`
+            : "";
+        parts.push(`${entityId}:${states[entityId].state}${projPart}`);
       }
       return parts.join(",");
     }

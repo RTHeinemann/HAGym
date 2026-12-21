@@ -34,6 +34,7 @@ from .const import (
 from .storage import HAFitnessStore
 from .strength import data_quality_level, normalize_rpe
 from .coaching import CoachingConfig, generate_coaching_suggestions
+from .projection import ProjectionConfig, build_user_projections
 
 _LOGGER = logging.getLogger(__name__)
 _ANALYTICS_TOP_LIMIT = 20
@@ -41,6 +42,8 @@ _WEEKLY_HISTORY_DEFAULT_WEEKS = 12
 _WEEKLY_HISTORY_MAX_WEEKS = 26
 # Phase 2b: Standard-Schwellen für die Coaching-Vorschlags-Engine.
 _COACHING_CONFIG = CoachingConfig()
+# Phase 2c: Standard-Schwellen für die Projektions-Engine.
+_PROJECTION_CONFIG = ProjectionConfig()
 _DAILY_STATS_DEFAULT_DAYS = 90
 _DAILY_STATS_MAX_DAYS = 366
 _DAILY_STATS_BREAKDOWN_LIMIT = 10
@@ -1068,6 +1071,11 @@ class HAFitnessCoordinator:
             "target_weight": weight,
             "target_reps": float(reps),
         }
+        # Phase 2c: Projektion + Datenlage sofort neu berechnen (sonst bleibt
+        # der Stats-Cache mit alter Ziel-Projektion hängen, bis ein anderer
+        # Save das Refresh triggert). Gezielt nur die Per-User-Stats —
+        # ein Ziel ändert keine Übungs-/Equipment-Statistiken.
+        await self._refresh_user_statistics()
         self._notify_listeners()
         await self._notify_strength_goal_entity_adder(user_id)
         return user_id
@@ -3728,6 +3736,16 @@ class HAFitnessCoordinator:
                 ),
                 **pattern,
             }
+            # --- Phase 2c: Projektion "noch X Trainings bis Ziel" ---------------
+            projections = build_user_projections(
+                level=dq["level"],
+                pattern=dq,
+                recent_sets=recent_sets,
+                goals=goals,
+                exercise_names=exercise_names,
+                now=now_utc,
+                config=_PROJECTION_CONFIG,
+            )
             coaching_suggestions = generate_coaching_suggestions(
                 level=dq["level"],
                 pattern=dq,
@@ -3737,6 +3755,7 @@ class HAFitnessCoordinator:
                 exercise_names=exercise_names,
                 now=now_utc,
                 config=_COACHING_CONFIG,
+                projections=projections,
             )
             new_stats[uid] = {
                 "total_volume": float(total_volume),
@@ -3749,6 +3768,7 @@ class HAFitnessCoordinator:
                     "suggestions": coaching_suggestions,
                     "generated_at": now_utc.isoformat(),
                 },
+                "projections": projections,
             }
         self._user_statistics = new_stats
 
@@ -3786,6 +3806,19 @@ class HAFitnessCoordinator:
     def get_user_coaching_suggestions(self, user_id: str) -> list[dict[str, Any]]:
         """Return the coaching suggestion list for one user lane (Phase 2b)."""
         return list(self.get_user_coaching(user_id).get("suggestions", []))
+
+    def get_user_projections(self, user_id: str) -> dict[str, Any]:
+        """Return the Phase-2c projection bundle for one user lane.
+
+        Shape: {"strength_goals": {exercise_id: projection},
+        "data_basis": {...}, "generated_at": iso|None}. Empty defaults when
+        the stats cache has no entry yet.
+        """
+        stats = self._user_statistics.get(user_id) or {}
+        projections = stats.get("projections")
+        if projections:
+            return projections
+        return {"strength_goals": {}, "data_basis": {}, "generated_at": None}
 
     async def async_refresh_exercise_metric_statistics(
         self,
