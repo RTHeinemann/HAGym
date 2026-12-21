@@ -1253,6 +1253,10 @@
     "assign_exercise_equipment": {
       "name": "Übungs-Equipment verknüpfen",
       "description": "Ersetzt die Equipment-Verknüpfungen (M:N) einer Übung. Übungen bleiben schlanke Bewegungsmuster; Equipment ist eine eigene Dimension (z. B. Schulterdrücken verknüpft mit Langhantel, Kurzhantel-Bereich, Kettlebell). Unbekannte Referenzen werfen einen Fehler; leere Liste entfernt alle Verknüpfungen."
+    },
+    "list_recent_sets": {
+      "name": "Letzte Sätze auflisten",
+      "description": "Liefert die zuletzt gespeicherten Sätze (mit IDs) als Service-Antwort {\"count\": n, \"sets\": [...]}. Das ist die ID-Quelle für den update_set/delete_set-Workflow. Aufruf mit return_response=true, um die Payload zu erhalten."
     }
   },
   "exceptions": {

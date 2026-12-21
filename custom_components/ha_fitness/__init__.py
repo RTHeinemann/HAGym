@@ -10,6 +10,7 @@ import voluptuous as vol
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
     config_validation as cv,
@@ -62,6 +63,7 @@ from .const import (
     CONF_DISPLAY_NAME,
     CONF_INCLUDED_USER_IDS,
     ATTR_SET_ID,
+    ATTR_LIMIT,
     ATTR_STATUS,
     ATTR_STARTED_AT,
     ATTR_WORKOUT_ID,
@@ -72,6 +74,7 @@ from .const import (
     SERVICE_ASSIGN_MUSCLE_GROUP_TO_EXERCISE,
     SERVICE_CREATE_WORKOUT,
     SERVICE_DELETE_SET,
+    SERVICE_LIST_RECENT_SETS,
     SERVICE_DELETE_WORKOUT,
     SERVICE_DISABLE_MUSCLE_GROUP,
     SERVICE_DISABLE_EXERCISE,
@@ -1144,6 +1147,29 @@ def _register_services(hass: HomeAssistant) -> None:
             except ValueError as err:
                 raise HomeAssistantError(str(err)) from err
 
+    async def handle_list_recent_sets(call: ServiceCall) -> dict[str, Any]:
+        """Return recent set rows WITH ids — the id source for the
+        update_set/delete_set workflow (those services need a set_id; this
+        service is how agents/UI discover it). Returns a service response
+        {"count": n, "sets": [...]} (callable with return_response=true)."""
+        user_id = (call.data.get(ATTR_USER_ID) or "").strip() or None
+        limit_raw = call.data.get(ATTR_LIMIT)
+        limit = int(limit_raw) if limit_raw is not None else 10
+        limit = max(1, min(limit, 200))
+        coordinators = _all_coordinators()
+        if not coordinators:
+            raise HomeAssistantError("No HAGym coordinators found.")
+        merged: dict[int, dict[str, Any]] = {}
+        for coordinator in coordinators:
+            for row in await coordinator.async_list_recent_sets(limit, user_id):
+                merged.setdefault(int(row["id"]), row)
+        sets = sorted(
+            merged.values(),
+            key=lambda r: (str(r.get("created_at") or ""), int(r.get("id") or 0)),
+            reverse=True,
+        )
+        return {"count": len(sets), "sets": sets}
+
     hass.services.async_register(
         DOMAIN,
         SERVICE_START_WORKOUT,
@@ -1439,6 +1465,20 @@ def _register_services(hass: HomeAssistant) -> None:
         SERVICE_DELETE_SET,
         handle_delete_set,
         schema=vol.Schema({vol.Required(ATTR_SET_ID): vol.Coerce(int)}),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LIST_RECENT_SETS,
+        handle_list_recent_sets,
+        schema=vol.Schema(
+            {
+                vol.Optional(ATTR_USER_ID): cv.string,
+                vol.Optional(ATTR_LIMIT): vol.Coerce(int),
+            }
+        ),
+        # SupportsResponse.OPTIONAL: Read-Only-Query, liefert {"count", "sets"}
+        # als Service-Antwort (Aufrufer mit return_response=true consume).
+        supports_response=SupportsResponse.OPTIONAL,
     )
 
     hass.services.async_register(

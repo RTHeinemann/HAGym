@@ -2465,6 +2465,12 @@ class HAFitnessCoordinator:
         await self.async_refresh_statistics(notify=False)
         self._notify_listeners()
 
+    async def async_list_recent_sets(
+        self, limit: int = 10, user_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Recent set rows (newest first) — id source for update_set/delete_set."""
+        return await self._store.async_get_recent_sets(limit, user_id)
+
     async def async_add_exercise(
         self,
         exercise_id: str,

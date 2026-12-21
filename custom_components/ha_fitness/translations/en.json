@@ -1253,6 +1253,10 @@
     "assign_exercise_equipment": {
       "name": "Assign Exercise Equipment",
       "description": "Replaces the M:N equipment links of one exercise. Exercises stay slim movement patterns; equipment is a separate dimension. Unknown references fail loudly; an empty list removes all links."
+    },
+    "list_recent_sets": {
+      "name": "List Recent Sets",
+      "description": "Returns the most recent sets (with ids) as a service response {\"count\": n, \"sets\": [...]}. This is the id source for the update_set/delete_set workflow. Call with return_response=true to receive the payload."
     }
   },
   "exceptions": {

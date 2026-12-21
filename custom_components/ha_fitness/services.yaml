@@ -924,6 +924,31 @@ delete_set:
           step: 1
           mode: box
 
+list_recent_sets:
+  name: List Recent Sets
+  description: >-
+    Returns the most recent set rows (with ids) as a service response
+    {"count": n, "sets": [...]}. This is the id source for the
+    update_set/delete_set workflow. Call it with return_response=true to
+    receive the payload (Developer Tools > Actions shows the response for
+    services that return one; WebSocket call_service with return_response).
+  fields:
+    user_id:
+      name: User ID
+      required: false
+      selector:
+        text:
+    limit:
+      name: Limit
+      required: false
+      description: Maximum rows (1-200, default 10), newest first.
+      selector:
+        number:
+          min: 1
+          max: 200
+          step: 1
+          mode: box
+
 refresh_statistics:
   name: Refresh Statistics
   description: Refreshes cached global, personal, and household statistics from the SQLite database.
