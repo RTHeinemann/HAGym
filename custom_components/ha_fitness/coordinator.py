@@ -4414,7 +4414,7 @@ class HAFitnessCoordinator:
     async def save_set(
         self,
         exercise: str,
-        weight: float,
+        weight: float | None,
         reps: int,
         notes: str | None = None,
         context_user_id: str | None = None,
@@ -4431,6 +4431,23 @@ class HAFitnessCoordinator:
                 equipment,
             )
         exercise_id = self.exercise_id_from_input(exercise)
+        # Audit 21.12.: Cardio gehört in save_activity - klarer Fehler
+        # statt stiller Unsinn-Gewichte.
+        if exercise_id is not None:
+            _row = self._exercise_by_id.get(exercise_id) or {}
+            if str(_row.get("metric_type") or "").lower() == METRIC_TYPE_CARDIO:
+                raise ValueError(
+                    f"'{exercise_id}' is a cardio exercise - log it via save_activity, not save_set."
+                )
+        # weight ist nur fuer Körpergewichts-Uebungen optional (Default 0 = reines KG).
+        if weight is None:
+            _row = self._exercise_by_id.get(exercise_id) if exercise_id is not None else None
+            if _row and _row.get("uses_bodyweight"):
+                weight = 0.0
+            else:
+                raise ValueError(
+                    f"weight is required for '{exercise}' - only bodyweight exercises may omit it."
+                )
         # Phase 3a.2: körpergewicht-Übungen skalieren (KG × Faktor + Zusatzgewicht).
         weight = await self._effective_set_weight(exercise_id, weight, user_id)
         exercise_display = (

@@ -35,8 +35,8 @@ save_set:
         text:
     weight:
       name: Weight
-      description: Weight used (in kg or lb, as preferred). For uses_bodyweight exercises this is the ADDED weight on top of bodyweight × bodyweight_factor.
-      required: true
+      description: Weight used (in kg or lb, as preferred). For uses_bodyweight exercises this is the ADDED weight on top of bodyweight × bodyweight_factor - and it is OPTIONAL there (omit it and it defaults to 0 = pure bodyweight). For all other exercises weight stays required.
+      required: false
       example: 80
       selector:
         number:

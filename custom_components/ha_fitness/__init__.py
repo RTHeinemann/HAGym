@@ -601,7 +601,8 @@ def _register_services(hass: HomeAssistant) -> None:
 
     async def handle_save_set(call: ServiceCall) -> None:
         exercise: str = call.data[ATTR_EXERCISE]
-        weight: float = call.data[ATTR_WEIGHT]
+        weight_raw = call.data.get(ATTR_WEIGHT)
+        weight: float | None = float(weight_raw) if weight_raw is not None else None
         reps: int = call.data[ATTR_REPS]
         rpe: float | None = call.data.get(ATTR_RPE)
         notes: str | None = call.data.get(ATTR_NOTES)
@@ -613,7 +614,7 @@ def _register_services(hass: HomeAssistant) -> None:
         errors: list[str] = []
         if not exercise:
             errors.append("Exercise must not be empty.")
-        if weight < 0:
+        if weight is not None and weight < 0:
             errors.append("Weight must be >= 0.")
         if reps < 1:
             errors.append("Reps must be >= 1.")
@@ -624,15 +625,20 @@ def _register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError(message)
 
         for coordinator in _all_coordinators():
-            await coordinator.save_set(
-                exercise=exercise,
-                weight=weight,
-                reps=reps,
-                rpe=rpe,
-                notes=notes,
-                context_user_id=context_user_id,
-                equipment=equipment,
-            )
+            try:
+                await coordinator.save_set(
+                    exercise=exercise,
+                    weight=weight,
+                    reps=reps,
+                    rpe=rpe,
+                    notes=notes,
+                    context_user_id=context_user_id,
+                    equipment=equipment,
+                )
+            except ValueError as err:
+                # Audit 21.12.: Guard-Fehler (Cardio in save_set, fehlendes
+                # weight bei Nicht-KG-Uebung) als sauberen Service-Fehler melden.
+                raise HomeAssistantError(str(err)) from err
 
     async def handle_save_current_set(call: ServiceCall) -> None:
         for coordinator in _all_coordinators():
@@ -1233,7 +1239,7 @@ def _register_services(hass: HomeAssistant) -> None:
         schema=vol.Schema(
             {
                 vol.Required(ATTR_EXERCISE): cv.string,
-                vol.Required(ATTR_WEIGHT): vol.Coerce(float),
+                vol.Optional(ATTR_WEIGHT): vol.Coerce(float),
                 vol.Required(ATTR_REPS): vol.Coerce(int),
                 vol.Optional(ATTR_RPE): vol.Coerce(float),
                 vol.Optional(ATTR_USER_ID): cv.string,
