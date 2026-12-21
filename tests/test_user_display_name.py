@@ -98,3 +98,33 @@ class TestCoordinatorDisplayName:
             )
         )
         assert coord.user_display_name("u1") == "Lucas"
+
+    @pytest.mark.asyncio
+    async def test_resolve_user_id_preserves_manual_name_unbound(self):
+        # resolve_user_id darf einen manuell gesetzten display_name
+        # für unbound Lanes NICHT auf die Roh-ID downgraden.
+        coord = self._coord()
+        coord._get_ha_user = MagicMock(return_value=None)
+        coord._resolve_personal_user_id = MagicMock(return_value="u1")
+        coord._current_user_id = None
+        coord._selected_user_id = None
+        coord.hass = SimpleNamespace(
+            auth=SimpleNamespace(async_get_users=lambda: [])
+        )
+        await coord.resolve_user_id(None)
+        coord._store.async_upsert_user.assert_awaited_once_with("u1", None, None)
+
+    @pytest.mark.asyncio
+    async def test_resolve_user_id_uses_ha_name_for_bound_lane(self):
+        coord = self._coord()
+        coord._get_ha_user = MagicMock(
+            return_value=SimpleNamespace(name="Lucas", username=None)
+        )
+        coord._resolve_personal_user_id = MagicMock(return_value="u1")
+        coord._current_user_id = None
+        coord._selected_user_id = None
+        coord.hass = SimpleNamespace(
+            auth=SimpleNamespace(async_get_users=lambda: [])
+        )
+        await coord.resolve_user_id(None)
+        coord._store.async_upsert_user.assert_awaited_once_with("u1", "Lucas", None)

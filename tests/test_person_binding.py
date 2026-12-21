@@ -305,8 +305,10 @@ class TestCoordinatorHaUserLookup:
         coord = _make_coordinator([])
         result = await coord.resolve_user_id("uuid-999")
         assert result == "uuid-999"
+        # Unbound lane: display_name=None, damit ein manueller Name
+        # (set_user_display_name) nicht auf die Roh-ID downgegradet wird.
         coord._store.async_upsert_user.assert_called_once_with(
-            "uuid-999", "uuid-999", None
+            "uuid-999", None, None
         )
 
 

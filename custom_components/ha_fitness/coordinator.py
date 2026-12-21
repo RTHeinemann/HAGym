@@ -3376,9 +3376,15 @@ class HAFitnessCoordinator:
         """
         resolved = context_user_id or self._resolve_personal_user_id()
         ha_user = self._get_ha_user(resolved)
-        display_name = (
-            ha_user.name if ha_user and ha_user.name else resolved
-        )
+        if ha_user and ha_user.name:
+            # HA-Name ist die Wahrheit für gebundene Lanes.
+            display_name = ha_user.name
+        else:
+            # Unbound lane: niemals einen bestehenden manuellen
+            # display_name (set_user_display_name) auf die Roh-ID
+            # downgraden. NULL lässt den Storage-CASE-Schutz greifen
+            # und behält den vorhandenen Namen.
+            display_name = None
         ha_username = self._ha_username(ha_user) if ha_user else None
         await self._store.async_upsert_user(
             resolved, display_name, ha_username
