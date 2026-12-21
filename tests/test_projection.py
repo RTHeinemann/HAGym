@@ -421,6 +421,8 @@ def _make_coord(pattern, sets_since=None, goals=None):
     coord._users = [{"id": "u1"}]
     coord._user_statistics = {}
     coord._user_strength_goals = {"u1": goals or {}}
+    coord._user_profiles = {}
+    coord._exercise_metric_stats_per_user = {}
     coord._user_bodyweights = {}
     coord._exercise_by_id = {}
     coord._locale = "de"

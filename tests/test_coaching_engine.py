@@ -292,6 +292,8 @@ class TestCoordinatorWiring:
         coord._users = [{"id": "u1"}]
         coord._user_statistics = {}
         coord._user_strength_goals = {"u1": goals or {}}
+        coord._user_profiles = {}
+        coord._exercise_metric_stats_per_user = {}
         coord._user_bodyweights = {"u1": bodyweight} if bodyweight is not None else {}
         coord._exercise_by_id = {}
         coord._locale = "de"

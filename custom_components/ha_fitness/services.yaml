@@ -1153,6 +1153,52 @@ save_strength_goal:
       selector:
         text:
 
+set_user_profile:
+  name: Set User Profile
+  description: >-
+    Sets the strength profile (sex, birth year) for one HAGym user lane.
+    The profile is what turns scientific norms (van den Hoek et al., JSAMS
+    2024, 809,986 drug-tested powerlifting entries) into per-user strength
+    levels and conservative auto-goals for the big three (squat, bench press,
+    deadlift). user_id wins over the caller context. Sex accepts m/f (and
+    male/female/männlich/weiblich); birth_year must be 1900..current year.
+    Age below 12 has no published norms -> honestly unclassified.
+  fields:
+    sex:
+      name: Sex
+      description: "Biographical sex for the norm lookup: m/f (male/female/männlich/weiblich)."
+      required: true
+      example: "m"
+      selector:
+        select:
+          options:
+            - "m"
+            - "f"
+    birth_year:
+      name: Birth Year
+      description: Year of birth (1900..current year). Drives the UN age band (12-17/18-35/36-59/60-79/80+).
+      required: true
+      example: 1992
+      selector:
+        number:
+          min: 1900
+          max: 2100
+          step: 1
+    user_id:
+      name: User ID
+      description: Optional explicit HAGym user lane id. Wins over the caller context.
+      required: false
+      example: "e0bb7713fa8b405bbe2a787eb65bd228"
+      selector:
+        text:
+    source:
+      name: Source
+      description: Optional source label (e.g. manual, card).
+      required: false
+      example: "manual"
+      selector:
+        text:
+
 set_user_display_name:
   name: Set User Display Name
   description: Sets the display name for one HAGym user lane. Useful for lanes without a matching HA user (legacy/unbound); HA-user lanes keep the HA name as source of truth.

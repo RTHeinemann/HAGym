@@ -59,6 +59,8 @@ def _strength_coordinator() -> "_coord_mod.HAFitnessCoordinator":
     """Coordinator instance without __init__ (pattern from test_body_goals)."""
     coord = _coord_mod.HAFitnessCoordinator.__new__(_coord_mod.HAFitnessCoordinator)
     coord._user_strength_goals = {}
+    coord._user_profiles = {}
+    coord._exercise_metric_stats_per_user = {}
     coord._user_statistics = {}  # Phase 2c: get_user_projections liest diesen Cache
     coord._user_bodyweights = {}  # Phase 2c: _refresh_user_statistics liest dies
     coord._strength_goal_entity_adder = None
@@ -102,7 +104,7 @@ class TestMigrationV17:
         version = conn.execute(
             "SELECT MAX(version) AS v FROM schema_migrations"
         ).fetchone()["v"]
-        assert version == 17
+        assert version == 18
         cols = {
             row["name"]
             for row in conn.execute("PRAGMA table_info(strength_goals)")
@@ -118,7 +120,7 @@ class TestMigrationV17:
         version = conn.execute(
             "SELECT MAX(version) AS v FROM schema_migrations"
         ).fetchone()["v"]
-        assert version == 17
+        assert version == 18
         rows = conn.execute(
             "SELECT COUNT(*) AS c FROM schema_migrations WHERE version=17"
         ).fetchone()["c"]

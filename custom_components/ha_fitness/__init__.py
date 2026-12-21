@@ -49,6 +49,8 @@ from .const import (
     ATTR_RPE,
     ATTR_SORT_ORDER,
     ATTR_SOURCE,
+    ATTR_SEX,
+    ATTR_BIRTH_YEAR,
     ATTR_STEPS,
     ATTR_USER_ID,
     ATTR_WEIGHT,
@@ -102,6 +104,7 @@ from .const import (
     SERVICE_SAVE_BODY_MEASUREMENT,
     SERVICE_SAVE_BODY_GOAL,
     SERVICE_SAVE_STRENGTH_GOAL,
+    SERVICE_SET_USER_PROFILE,
     SERVICE_BIND_USER,
     SERVICE_SET_USER_DISPLAY_NAME,
     SERVICE_SET_DOBBEL_ZAEHLEN,
@@ -474,6 +477,30 @@ def _register_services(hass: HomeAssistant) -> None:
                     exercise=exercise,
                     target_weight=target_weight,
                     target_reps=target_reps,
+                    context_user_id=context_user_id,
+                    source=source,
+                )
+            except ValueError as err:
+                raise HomeAssistantError(str(err)) from err
+
+
+    async def handle_set_user_profile(call: ServiceCall) -> None:
+        """Set the strength profile (sex, birth year) for Phase-3a auto-goals.
+
+        The profile is what turns scientific norms (JSAMS 2024) into per-user
+        strength levels + conservative auto-goals. Explicit user_id wins over
+        the caller context (same resolution as save_set/save_strength_goal).
+        """
+        context_user_id: str | None = (
+            _optional_str(call.data.get(ATTR_USER_ID)) or call.context.user_id
+        )
+        source = (call.data.get(ATTR_SOURCE) or "manual").strip() or "manual"
+
+        for coordinator in _all_coordinators():
+            try:
+                await coordinator.async_set_user_profile(
+                    sex=call.data.get(ATTR_SEX),
+                    birth_year=call.data.get(ATTR_BIRTH_YEAR),
                     context_user_id=context_user_id,
                     source=source,
                 )
@@ -1543,6 +1570,20 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Required(ATTR_EXERCISE): cv.string,
                 vol.Required(ATTR_TARGET_WEIGHT): vol.Coerce(float),
                 vol.Required(ATTR_TARGET_REPS): vol.Coerce(int),
+                vol.Optional(ATTR_USER_ID): cv.string,
+                vol.Optional(ATTR_SOURCE): cv.string,
+            }
+        ),
+    )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_USER_PROFILE,
+        handle_set_user_profile,
+        schema=vol.Schema(
+            {
+                vol.Required(ATTR_SEX): cv.string,
+                vol.Required(ATTR_BIRTH_YEAR): vol.Coerce(int),
                 vol.Optional(ATTR_USER_ID): cv.string,
                 vol.Optional(ATTR_SOURCE): cv.string,
             }

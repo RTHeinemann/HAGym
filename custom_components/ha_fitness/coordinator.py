@@ -35,6 +35,8 @@ from .storage import HAFitnessStore
 from .strength import data_quality_level, normalize_rpe
 from .coaching import CoachingConfig, generate_coaching_suggestions
 from .projection import ProjectionConfig, build_user_projections
+from .standards import CLASSIFIABLE_PATTERNS, normalize_sex
+from .auto_goals import build_user_strength_levels
 
 _LOGGER = logging.getLogger(__name__)
 _ANALYTICS_TOP_LIMIT = 20
@@ -237,6 +239,8 @@ class HAFitnessCoordinator:
         self._user_body_goals: dict[str, dict[str, float]] = {}
         # Per-user strength goals (target weight x reps): {user_id: {exercise_id: {target_weight, target_reps}}}
         self._user_strength_goals: dict[str, dict[str, dict[str, float]]] = {}
+        # Per-user strength profiles (Phase 3a auto-goals): {user_id: {sex, birth_year, ...}}
+        self._user_profiles: dict[str, dict[str, Any]] = {}
         self._listeners: list[Callable[[], None]] = []
         self._entity_adder = None  # Callable[[str], Awaitable[None]] | None; see set_runtime_entity_adder
         self._goal_entity_adder = None  # Callable[[str], Awaitable[None]] | None; see set_runtime_goal_entity_adder
@@ -1039,6 +1043,22 @@ class HAFitnessCoordinator:
             for exercise_id, goal in self._user_strength_goals.get(user_id, {}).items()
         }
 
+    def get_user_profile(self, user_id: str) -> dict[str, Any] | None:
+        """Return the strength profile (sex, birth_year) for one user, or None."""
+        profile = self._user_profiles.get(user_id)
+        return dict(profile) if profile else None
+
+    def get_user_strength_levels(self, user_id: str) -> dict[str, dict[str, Any]]:
+        """Return the Phase-3a strength-level bundle for one user lane.
+
+        Shape: {pattern: bundle} for the three classifiable big lifts
+        (squat/bench_press/deadlift). Empty when the user has no profile or
+        no classifiable data yet — sensors then show ``unknown`` honestly.
+        """
+        stats = self._user_statistics.get(user_id) or {}
+        levels = stats.get("strength_levels")
+        return dict(levels) if levels else {}
+
     async def async_save_strength_goal(
         self,
         exercise: str,
@@ -1078,6 +1098,49 @@ class HAFitnessCoordinator:
         await self._refresh_user_statistics()
         self._notify_listeners()
         await self._notify_strength_goal_entity_adder(user_id)
+        return user_id
+
+    async def async_set_user_profile(
+        self,
+        sex: str,
+        birth_year: int,
+        context_user_id: str | None = None,
+        source: str = "manual",
+    ) -> str:
+        """Persist the strength profile (sex, birth year) for one user (Phase 3a).
+
+        The profile feeds the scientific strength-level classification
+        (standards.classify_strength): sex + age band -> JSAMS norm deciles
+        -> 5-level classification + conservative auto-goals. Invalid input
+        raises ValueError so the service layer can turn it into a
+        HomeAssistantError.
+        """
+        user_id = await self.resolve_user_id(context_user_id)
+        sex_n = normalize_sex(sex)
+        if sex_n is None:
+            raise ValueError(
+                f"Unknown sex: {sex!r} (expected m/f, male/female, männlich/weiblich)"
+            )
+        try:
+            year = int(birth_year)
+        except (TypeError, ValueError) as err:
+            raise ValueError(f"birth_year must be an integer year: {birth_year!r}") from err
+        ref_year = datetime.now(timezone.utc).year
+        if year < 1900 or year > ref_year:
+            raise ValueError(
+                f"birth_year must be between 1900 and {ref_year}, got {year}"
+            )
+        await self._store.async_set_user_profile(user_id, sex_n, year, source)
+        self._user_profiles[user_id] = {
+            "user_id": user_id,
+            "sex": sex_n,
+            "birth_year": year,
+            "source": source,
+        }
+        # Stale-Cache-Fix (2c-Lektion): Stats sofort neu berechnen, damit die
+        # Stärke-Level-Sensoren/Bundle ohne Neustart konsistent sind.
+        await self._refresh_user_statistics()
+        self._notify_listeners()
         return user_id
 
     async def async_save_body_goal(
@@ -3196,6 +3259,11 @@ class HAFitnessCoordinator:
             self._user_strength_goals[user["id"]] = (
                 await self._store.async_get_strength_goals(user["id"])
             )
+            profile = await self._store.async_get_user_profile(user["id"])
+            if profile:
+                self._user_profiles[user["id"]] = profile
+            else:
+                self._user_profiles.pop(user["id"], None)
 
         if self._selected_user_id is None and self._current_user_id is not None:
             self._selected_user_id = self._current_user_id
@@ -3758,6 +3826,18 @@ class HAFitnessCoordinator:
                 now=now_utc,
                 config=_PROJECTION_CONFIG,
             )
+            # --- Phase 3a: Stärke-Level & Auto-Ziele (Pure-Function-Engine) ------
+            stats_per_user = self._exercise_metric_stats_per_user.get(uid) or {}
+            e1rm_by_pattern = {
+                pattern: (stats_per_user.get(pattern) or {}).get("estimated_1rm")
+                for pattern in CLASSIFIABLE_PATTERNS
+            }
+            strength_levels = build_user_strength_levels(
+                profile=self._user_profiles.get(uid),
+                e1rm_by_pattern=e1rm_by_pattern,
+                bodyweight=bodyweight,
+                ref_year=now_utc.year,
+            )
             coaching_suggestions = generate_coaching_suggestions(
                 level=dq["level"],
                 pattern=dq,
@@ -3781,6 +3861,7 @@ class HAFitnessCoordinator:
                     "generated_at": now_utc.isoformat(),
                 },
                 "projections": projections,
+                "strength_levels": strength_levels,
             }
         self._user_statistics = new_stats
 

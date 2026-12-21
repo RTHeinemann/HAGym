@@ -15,7 +15,7 @@ from .const import (
     LEGACY_USER_NAME,
 )
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 
 def apply_migrations(conn: sqlite3.Connection) -> None:
@@ -89,6 +89,9 @@ def apply_migrations(conn: sqlite3.Connection) -> None:
 
     if current_version < 17:
         _apply_v17(conn)
+
+    if current_version < 18:
+        _apply_v18(conn)
 
 
 def _apply_v1(conn: sqlite3.Connection) -> None:
@@ -859,6 +862,34 @@ def _apply_v17(conn: sqlite3.Connection) -> None:
     conn.execute(
         "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
         (17, now),
+    )
+
+
+def _apply_v18(conn: sqlite3.Connection) -> None:
+    """Add per-user strength profiles (sex, birth year) for Phase 3a auto-goals.
+
+    One row per user (user_id PK). The profile feeds standards.classify_strength:
+    sex + birth year -> JSAMS/UN age band -> scientific norm deciles -> 5-level
+    strength classification + conservative auto-goals (Lucas, 21.12.2026:
+    no manual strength goals for the big three — the system derives them).
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_profiles (
+            user_id TEXT NOT NULL PRIMARY KEY,
+            sex TEXT NOT NULL,
+            birth_year INTEGER NOT NULL,
+            updated_at TEXT NOT NULL,
+            source TEXT,
+            FOREIGN KEY(user_id) REFERENCES users(id)
+        )
+        """
+    )
+
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
+        (18, now),
     )
 
 

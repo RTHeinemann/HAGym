@@ -403,6 +403,30 @@ class HAFitnessStore:
         """Return all strength goals for one user as {exercise_id: {target_weight, target_reps}}."""
         return await self._hass.async_add_executor_job(self._get_strength_goals, user_id)
 
+    async def async_set_user_profile(
+        self,
+        user_id: str,
+        sex: str,
+        birth_year: int,
+        source: str | None = None,
+    ) -> None:
+        """Upsert the strength profile (sex, birth year) for one user (Phase 3a)."""
+        await self._hass.async_add_executor_job(
+            self._set_user_profile,
+            user_id,
+            sex,
+            int(birth_year),
+            source,
+        )
+
+    async def async_get_user_profile(self, user_id: str) -> dict[str, Any] | None:
+        """Return the profile row for one user, or None when unset."""
+        return await self._hass.async_add_executor_job(self._get_user_profile, user_id)
+
+    async def async_get_all_user_profiles(self) -> dict[str, dict[str, Any]]:
+        """Return all profiles as {user_id: {sex, birth_year, ...}}."""
+        return await self._hass.async_add_executor_job(self._get_all_user_profiles)
+
     async def async_get_latest_body_metrics(self, user_id: str) -> dict[str, float]:
         """Return the newest value per body metric for one user."""
         return await self._hass.async_add_executor_job(
@@ -2066,6 +2090,67 @@ class HAFitnessStore:
                     "target_reps": float(item["target_reps"]),
                 }
         return goals
+
+    def _set_user_profile(
+        self,
+        user_id: str,
+        sex: str,
+        birth_year: int,
+        source: str | None = None,
+    ) -> None:
+        """Upsert the strength profile (sex, birth year) for one user (Phase 3a)."""
+        now = _isoformat(datetime.now(timezone.utc))
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO users(id, enabled, created_at)
+                VALUES(?, 1, ?)
+                ON CONFLICT(id) DO NOTHING
+                """,
+                (user_id, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO user_profiles(user_id, sex, birth_year, updated_at, source)
+                VALUES(?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    sex = excluded.sex,
+                    birth_year = excluded.birth_year,
+                    updated_at = excluded.updated_at,
+                    source = excluded.source
+                """,
+                (user_id, sex, int(birth_year), now, source),
+            )
+            conn.commit()
+
+    def _get_user_profile(self, user_id: str) -> dict[str, Any] | None:
+        """Return the profile row for one user, or None when unset."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT user_id, sex, birth_year, updated_at, source FROM user_profiles WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        item = _row_to_dict(row)
+        if item is None:
+            return None
+        item["birth_year"] = int(item["birth_year"])
+        return item
+
+    def _get_all_user_profiles(self) -> dict[str, dict[str, Any]]:
+        """Return all profiles as {user_id: {sex, birth_year, updated_at, source}}."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT user_id, sex, birth_year, updated_at, source FROM user_profiles"
+            ).fetchall()
+        profiles: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            item = _row_to_dict(row)
+            if item is not None:
+                item["birth_year"] = int(item["birth_year"])
+                profiles[item["user_id"]] = item
+        return profiles
 
     def _get_latest_body_metrics(self, user_id: str) -> dict[str, float]:
         with self._connect() as conn:

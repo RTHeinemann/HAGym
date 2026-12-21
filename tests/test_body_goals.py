@@ -77,7 +77,7 @@ class TestMigrationV15:
         version = conn.execute(
             "SELECT MAX(version) AS v FROM schema_migrations"
         ).fetchone()["v"]
-        assert version == 17
+        assert version == 18
         cols = {
             row["name"]
             for row in conn.execute("PRAGMA table_info(body_metric_goals)")
@@ -93,7 +93,7 @@ class TestMigrationV15:
         version = conn.execute(
             "SELECT MAX(version) AS v FROM schema_migrations"
         ).fetchone()["v"]
-        assert version == 17
+        assert version == 18
         rows = conn.execute(
             "SELECT COUNT(*) AS c FROM schema_migrations WHERE version=15"
         ).fetchone()["c"]

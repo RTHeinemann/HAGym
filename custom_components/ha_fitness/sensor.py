@@ -22,6 +22,7 @@ from .const import (
 )
 from .coordinator import HAFitnessCoordinator
 from .strength import DATA_QUALITY_L2, DATA_QUALITY_L3
+from .standards import CLASSIFIABLE_PATTERNS
 
 
 async def async_setup_entry(
@@ -131,6 +132,7 @@ async def async_setup_entry(
         entities.extend(_build_per_user_body_metric_entities(coordinator, entry, user))
         entities.extend(_build_per_user_body_goal_entities(coordinator, entry, user))
         entities.extend(_build_per_user_strength_goal_entities(coordinator, entry, user))
+        entities.extend(_build_per_user_strength_level_entities(coordinator, entry, user))
         for exercise_id in coordinator.enabled_exercise_ids:
             entities.extend(_build_per_user_exercise_entities(coordinator, entry, user, exercise_id))
         for equipment_id in coordinator.enabled_equipment_ids:
@@ -2435,6 +2437,104 @@ def _build_per_user_strength_goal_entities(
     return [
         HAFitnessStrengthGoalSensor(coordinator, entry, user, exercise_id)
         for exercise_id in goals
+    ]
+
+
+class HAFitnessUserStrengthLevelSensor(_HAFitnessSensorBase):
+    """Phase 3a: scientific strength level (1-5) for one user + big-3 pattern.
+
+    The level classifies the user's e1RM/bodyweight ratio against the JSAMS
+    2024 norm deciles (van den Hoek et al., doi:10.1016/j.jsams.2024.07.005)
+    for the user's sex + UN age band: <20 / 20-40 / 40-70 / 70-90 / >=90
+    percentile -> 1 Einsteiger / 2 Novize / 3 Fortgeschritten / 4 Stark /
+    5 Elite. State = level (1-5); ``unknown`` when no profile / no e1RM /
+    age < 12 yet (honest — never guess). Caveat in attributes: the reference
+    population is drug-tested competitive powerlifters, not the general
+    population.
+    """
+
+    def __init__(
+        self,
+        coordinator: HAFitnessCoordinator,
+        entry: ConfigEntry,
+        user: dict[str, Any],
+        pattern: str,
+    ) -> None:
+        super().__init__(coordinator, entry)
+        self._coordinator = coordinator
+        self._entry = entry
+        self._user_id = user["id"]
+        self._pattern = pattern
+        self._attr_unique_id = (
+            f"{entry.entry_id}_user_{self._user_id}_strength_level_{pattern}"
+        )
+        self._attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def name(self) -> str:
+        """Pattern + owning user so per-user entities are distinguishable."""
+        pattern_name = self._coordinator.exercise_display_name(self._pattern)
+        user_name = self._coordinator.user_display_name(self._user_id)
+        return f"Stärke-Level {pattern_name} · {user_name}"
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the strength level (1-5), or None (unknown) when unclassified."""
+        bundle = self._coordinator.get_user_strength_levels(self._user_id).get(
+            self._pattern
+        )
+        if not bundle:
+            return None
+        return int(bundle.get("level"))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose level details, conservative auto-goal, milestones + caveat."""
+        levels = self._coordinator.get_user_strength_levels(self._user_id)
+        bundle = levels.get(self._pattern) or {}
+        profile = self._coordinator.get_user_profile(self._user_id) or {}
+        return {
+            "user_id": self._user_id,
+            "user_name": self._coordinator.user_display_name(self._user_id),
+            "pattern": self._pattern,
+            "exercise_name": self._coordinator.exercise_display_name(self._pattern),
+            "is_strength_level": True,
+            "level": bundle.get("level"),
+            "level_label": bundle.get("level_label"),
+            "percentile": bundle.get("percentile"),
+            "ratio": bundle.get("ratio"),
+            "e1rm_kg": bundle.get("e1rm_kg"),
+            "bodyweight_kg": bundle.get("bodyweight_kg"),
+            "age_band": bundle.get("age_band"),
+            "interpolated": bundle.get("interpolated"),
+            "next_level": bundle.get("next_level"),
+            "next_goal_weight_kg": bundle.get("next_goal_weight_kg"),
+            "milestones": bundle.get("milestones", []),
+            "caveat": bundle.get("caveat"),
+            "profile_set": bool(profile),
+            "profile_sex": profile.get("sex"),
+            "profile_birth_year": profile.get("birth_year"),
+        }
+
+
+def _build_per_user_strength_level_entities(
+    coordinator: HAFitnessCoordinator, entry: ConfigEntry, user: dict[str, Any]
+) -> list[SensorEntity]:
+    """Build one strength-level sensor per classifiable pattern (Phase 3a).
+
+    Only the three big lifts with published norms (squat/bench_press/
+    deadlift) and only when enabled in the exercise catalog. Sensors exist
+    even without a profile yet (state ``unknown``) so automations can rely
+    on stable entity ids.
+    """
+    patterns = [
+        pattern
+        for pattern in sorted(CLASSIFIABLE_PATTERNS)
+        if pattern in coordinator.enabled_exercise_ids
+    ]
+    return [
+        HAFitnessUserStrengthLevelSensor(coordinator, entry, user, pattern)
+        for pattern in patterns
     ]
 
 
