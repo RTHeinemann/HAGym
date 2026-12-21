@@ -59,6 +59,10 @@ def store(tmp_path):
 def _profile_coordinator() -> "_coord_mod.HAFitnessCoordinator":
     """Coordinator instance without __init__ (pattern from test_strength_goals)."""
     coord = _coord_mod.HAFitnessCoordinator.__new__(_coord_mod.HAFitnessCoordinator)
+    # Phase 3c: State-Attribute fuer _refresh_user_statistics (Partial-Instanz ohne __init__)
+    coord._muscle_groups = []
+    coord._muscle_group_by_id = {}
+    coord._exercise_muscle_group_map_by_exercise = {}
     coord._user_strength_goals = {}
     coord._user_profiles = {}
     coord._user_statistics = {}

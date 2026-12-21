@@ -38,6 +38,7 @@ from .projection import ProjectionConfig, build_user_projections
 from .standards import CLASSIFIABLE_PATTERNS, normalize_sex
 from .auto_goals import build_user_strength_levels
 from .history_funfacts import build_history_funfacts
+from .muscle_progress import build_user_muscle_progress
 
 _LOGGER = logging.getLogger(__name__)
 _ANALYTICS_TOP_LIMIT = 20
@@ -1059,6 +1060,18 @@ class HAFitnessCoordinator:
         stats = self._user_statistics.get(user_id) or {}
         levels = stats.get("strength_levels")
         return dict(levels) if levels else {}
+
+    def get_user_muscle_progress(self, user_id: str) -> dict[str, dict[str, Any]]:
+        """Return the Phase-3c muscle-group progress bundle for one user lane.
+
+        Shape: {muscle_group_id: bundle} with A) relative strength ratio
+        (e1RM/bodyweight, primary-mapping headline) and B) intra-individual
+        e1RM trend (% change vs. the pre-window max, weighted-aggregated).
+        Empty when the user has no mapped data yet — honest, never guessed.
+        """
+        stats = self._user_statistics.get(user_id) or {}
+        progress = stats.get("muscle_progress")
+        return dict(progress) if progress else {}
 
     async def async_save_strength_goal(
         self,
@@ -3782,6 +3795,20 @@ class HAFitnessCoordinator:
         """
         week_start_utc, week_end_utc = _current_week_bounds(self.hass)[3], _current_week_bounds(self.hass)[4]
         new_stats: dict[str, dict[str, Any]] = {}
+        # --- Phase 3c: Muskelgruppen-Map + Namen einmal pro Refresh bauen ----
+        enabled_group_ids = set(self.enabled_muscle_group_ids)
+        muscle_map: dict[str, list[dict[str, Any]]] = {
+            exercise_id: [
+                row
+                for row in rows
+                if str(row.get("muscle_group_id") or "") in enabled_group_ids
+            ]
+            for exercise_id, rows in self._exercise_muscle_group_map_by_exercise.items()
+        }
+        group_names = {
+            group_id: self.muscle_group_display_name(group_id)
+            for group_id in enabled_group_ids
+        }
         for user_row in self._users:
             uid = user_row.get("id")
             if not uid:
@@ -3856,6 +3883,15 @@ class HAFitnessCoordinator:
             history_funfacts = build_history_funfacts(
                 all_sets, exercise_names=exercise_names, now=now_utc
             )
+            # --- Phase 3c: Muskelgruppen-Fortschritt (A: Ratio, B: Trend) ----
+            muscle_progress = build_user_muscle_progress(
+                user_sets=all_sets,
+                muscle_map=muscle_map,
+                bodyweight=bodyweight,
+                exercise_names=exercise_names,
+                group_names=group_names,
+                now=now_utc,
+            )
             coaching_suggestions = generate_coaching_suggestions(
                 level=dq["level"],
                 pattern=dq,
@@ -3881,6 +3917,7 @@ class HAFitnessCoordinator:
                 "projections": projections,
                 "strength_levels": strength_levels,
                 "history_funfacts": history_funfacts,
+                "muscle_progress": muscle_progress,
             }
         self._user_statistics = new_stats
 

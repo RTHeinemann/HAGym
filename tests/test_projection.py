@@ -409,6 +409,10 @@ def _make_coord(pattern, sets_since=None, goals=None):
     coord = _coord_mod.HAFitnessCoordinator.__new__(
         _coord_mod.HAFitnessCoordinator
     )
+    # Phase 3c: State-Attribute fuer _refresh_user_statistics (Partial-Instanz ohne __init__)
+    coord._muscle_groups = []
+    coord._muscle_group_by_id = {}
+    coord._exercise_muscle_group_map_by_exercise = {}
     coord.hass = MagicMock()
     coord.hass.config.time_zone = "Europe/Berlin"
     coord._store = MagicMock()

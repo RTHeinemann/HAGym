@@ -21,6 +21,7 @@ from .const import (
     METRIC_TYPE_STRENGTH,
 )
 from .coordinator import HAFitnessCoordinator
+from .muscle_progress import DEFAULT_MIN_RECENT_SETS, DEFAULT_WINDOW_DAYS
 from .strength import DATA_QUALITY_L2, DATA_QUALITY_L3
 from .standards import CLASSIFIABLE_PATTERNS
 
@@ -133,6 +134,7 @@ async def async_setup_entry(
         entities.extend(_build_per_user_body_goal_entities(coordinator, entry, user))
         entities.extend(_build_per_user_strength_goal_entities(coordinator, entry, user))
         entities.extend(_build_per_user_strength_level_entities(coordinator, entry, user))
+        entities.extend(_build_per_user_muscle_progress_entities(coordinator, entry, user))
         for exercise_id in coordinator.enabled_exercise_ids:
             entities.extend(_build_per_user_exercise_entities(coordinator, entry, user, exercise_id))
         for equipment_id in coordinator.enabled_equipment_ids:
@@ -2522,6 +2524,71 @@ class HAFitnessUserStrengthLevelSensor(_HAFitnessSensorBase):
                 .get("funfacts", [])
             ),
         }
+
+
+class HAFitnessUserMuscleProgressSensor(_HAFitnessSensorBase):
+    """Phase 3c: Muskelgruppen-Fortschritt für einen User-Lane.
+
+    Zwei Achsen pro Muskelgruppe (Lucas-Freigabe 21.12.2026 "A und B"):
+    A) relative Stärke-Ratio = e1RM / Körpergewicht (Max über die
+       PRIMARY-Mappings der Gruppe) — ohne externe Normen über User
+       hinweg vergleichbar.
+    B) intra-indueller Trend = % Änderung des e1RM gegen das Maximum
+       vor dem aktuellen Fenster (Default 28 Tage), über die mappings
+       gewichtet auf die Gruppe aggregiert.
+
+    State = Anzahl getrackter Muskelgruppen (0 wenn noch keine zugeordneten
+    Daten). Ehrlich: ohne Körpergewicht keine Ratio, ohne Baseline kein
+    Trend — das Bundle trägt die Details in den Attributen.
+    """
+
+    def __init__(
+        self,
+        coordinator: HAFitnessCoordinator,
+        entry: ConfigEntry,
+        user: dict[str, Any],
+    ) -> None:
+        super().__init__(coordinator, entry)
+        self._coordinator = coordinator
+        self._entry = entry
+        self._user_id = user["id"]
+        self._attr_unique_id = (
+            f"{entry.entry_id}_user_{self._user_id}_muscle_progress"
+        )
+        self._attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def name(self) -> str:
+        """Muskelgruppen-Fortschritt + owning user (per-user entities)."""
+        user_name = self._coordinator.user_display_name(self._user_id)
+        return f"Muskelgruppen-Fortschritt · {user_name}"
+
+    @property
+    def native_value(self) -> int:
+        """Anzahl der Muskelgruppen, für die dieser User Daten hat."""
+        return len(self._coordinator.get_user_muscle_progress(self._user_id))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Vollständiges Bundle + Kontext für Cards/Automationen."""
+        bundle = self._coordinator.get_user_muscle_progress(self._user_id)
+        return {
+            "user_id": self._user_id,
+            "user_name": self._coordinator.user_display_name(self._user_id),
+            "is_muscle_progress": True,
+            "group_count": len(bundle),
+            "bodyweight_kg": self._coordinator.get_user_bodyweight(self._user_id),
+            "window_days": DEFAULT_WINDOW_DAYS,
+            "min_recent_sets": DEFAULT_MIN_RECENT_SETS,
+            "muscle_groups": bundle,
+        }
+
+
+def _build_per_user_muscle_progress_entities(
+    coordinator: HAFitnessCoordinator, entry: ConfigEntry, user: dict[str, Any]
+) -> list[SensorEntity]:
+    """Build the single muscle-progress overview sensor for one user (Phase 3c)."""
+    return [HAFitnessUserMuscleProgressSensor(coordinator, entry, user)]
 
 
 def _build_per_user_strength_level_entities(
