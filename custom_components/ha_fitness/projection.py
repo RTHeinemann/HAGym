@@ -148,6 +148,7 @@ def project_strength_goal(
     exercise_name: str,
     target_weight: Any = None,
     target_reps: Any = None,
+    goal_source: str = "user",
     rows: list[dict[str, Any]],
     now: Optional[datetime] = None,
     config: Optional[ProjectionConfig] = None,
@@ -181,6 +182,7 @@ def project_strength_goal(
         "status": STATUS_DATA_THIN,
         "exercise_id": exercise_id,
         "exercise_name": name,
+        "goal_source": goal_source,
         "target_weight": _to_float(target_weight),
         "target_reps": target_reps,
         "required_e1rm": None,
@@ -211,6 +213,15 @@ def project_strength_goal(
         return base
     base["required_e1rm"] = required
 
+    # Wording: Auto-Ziele sind e1RM-äquivalent (reps=1) — "× 1 Wdh" wäre
+    # unschön. user-Ziele behalten das gewohnte "X kg × Y Wdh"-Format.
+    if goal_source == "auto":
+        goal_word = "Auto-Ziel"
+        goal_label = f"{weight:g} kg e1RM (nächstes Level)"
+    else:
+        goal_word = "Stärke-Ziel"
+        goal_label = f"{weight:g} kg × {reps} Wdh"
+
     # --- Historie dieser Übung aufbereiten -------------------------------------
     strength_rows: list[tuple[datetime, dict[str, Any]]] = []
     for row in rows or []:
@@ -237,8 +248,8 @@ def project_strength_goal(
         base["weeks_until_goal"] = 0.0
         base["sessions_until_goal"] = 0
         base["message_de"] = (
-            f"{name}: Stärke-Ziel erreicht (e1RM ~{current:.1f} kg deckt "
-            f"{weight:g} kg × {reps} Wdh ab)."
+            f"{name}: {goal_word} erreicht (e1RM ~{current:.1f} kg deckt "
+            f"{goal_label} ab)."
         )
         return base
 
@@ -257,7 +268,7 @@ def project_strength_goal(
             f"{name}: erst {distinct_days} Trainingstag(e) mit dieser Übung im "
             f"Fenster — für eine verlässliche Projektion werden "
             f"{cfg.min_exercise_days} Tage benötigt (aktuelles Ziel: "
-            f"{weight:g} kg × {reps} Wdh, Differenz {gap:.1f} kg e1RM)."
+            f"{goal_word} {goal_label}, Differenz {gap:.1f} kg e1RM)."
         )
         return base
 
@@ -314,8 +325,8 @@ def project_strength_goal(
     )
     base["message_de"] = (
         f"{name}: Noch ca. {sessions_until} Trainingseinheit(en) "
-        f"(~{weeks_until:.1f} Wochen) bis zum Stärke-Ziel {weight:g} kg × "
-        f"{reps} Wdh — bei aktueller Rate {weekly_gain:.1f} kg e1RM/Woche "
+        f"(~{weeks_until:.1f} Wochen) bis zum {goal_word} {goal_label} — "
+        f"bei aktueller Rate {weekly_gain:.1f} kg e1RM/Woche "
         f"({sessions_per_week:.1f} Übungstrainings/Woche){horizon_hint} "
         "(grobe Schätzung bei konstanter Rate)."
     )
@@ -492,6 +503,7 @@ def build_user_projections(
     pattern: dict[str, Any],
     recent_sets: list[dict[str, Any]],
     goals: dict[str, dict[str, Any]],
+    auto_goals: Optional[dict[str, Any]] = None,
     exercise_names: Optional[dict[str, str]] = None,
     now: Optional[datetime] = None,
     config: Optional[ProjectionConfig] = None,
@@ -524,6 +536,28 @@ def build_user_projections(
             exercise_name=names.get(ex_id, ex_id),
             target_weight=goal.get("target_weight"),
             target_reps=goal.get("target_reps"),
+            goal_source="user",
+            rows=by_exercise.get(ex_id, []),
+            now=now_dt,
+            config=cfg,
+        )
+
+    # --- Phase 3b: Auto-Ziele als Fallback ----------------------------------
+    # Nur für Übungen ohne eigenes User-Ziel (User-Ziel gewinnt immer).
+    # Auto-Ziele sind e1RM-äquivalent (Ratio × KG) -> target_reps=1 bedeutet
+    # "der Zielwert IST der e1RM" (estimate_1rm: reps<=1 = Messwert).
+    for ex_id, target in sorted((auto_goals or {}).items()):
+        if ex_id in strength_goals:
+            continue
+        target_val = _to_float(target)
+        if target_val is None or target_val <= 0:
+            continue
+        strength_goals[ex_id] = project_strength_goal(
+            exercise_id=ex_id,
+            exercise_name=names.get(ex_id, ex_id),
+            target_weight=target_val,
+            target_reps=1,
+            goal_source="auto",
             rows=by_exercise.get(ex_id, []),
             now=now_dt,
             config=cfg,

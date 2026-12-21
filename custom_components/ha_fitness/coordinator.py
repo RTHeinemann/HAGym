@@ -3820,17 +3820,9 @@ class HAFitnessCoordinator:
                 ),
                 **pattern,
             }
-            # --- Phase 2c: Projektion "noch X Trainings bis Ziel" ---------------
-            projections = build_user_projections(
-                level=dq["level"],
-                pattern=dq,
-                recent_sets=recent_sets,
-                goals=goals,
-                exercise_names=exercise_names,
-                now=now_utc,
-                config=_PROJECTION_CONFIG,
-            )
             # --- Phase 3a: Stärke-Level & Auto-Ziele (Pure-Function-Engine) ------
+            # (muss VOR der Projektion laufen: Phase 3b speist die Auto-Ziele
+            #  als Fallback-Ziele in die Projektions-Achse 1 ein)
             stats_per_user = self._exercise_metric_stats_per_user.get(uid) or {}
             e1rm_by_pattern = {
                 pattern: (stats_per_user.get(pattern) or {}).get("estimated_1rm")
@@ -3841,6 +3833,25 @@ class HAFitnessCoordinator:
                 e1rm_by_pattern=e1rm_by_pattern,
                 bodyweight=bodyweight,
                 ref_year=now_utc.year,
+            )
+            # --- Phase 3b: Auto-Ziele in die Projektion einspeisen ---------------
+            # Nur wenn ein Auto-Ziel existiert (Profil + e1RM + KG); das User-Ziel
+            # gewinnt immer (Merge-Logik in build_user_projections).
+            auto_goals = {
+                pat: bundle.get("next_goal_weight_kg")
+                for pat, bundle in strength_levels.items()
+                if bundle.get("next_goal_weight_kg") is not None
+            }
+            # --- Phase 2c: Projektion "noch X Trainings bis Ziel" ---------------
+            projections = build_user_projections(
+                level=dq["level"],
+                pattern=dq,
+                recent_sets=recent_sets,
+                goals=goals,
+                auto_goals=auto_goals,
+                exercise_names=exercise_names,
+                now=now_utc,
+                config=_PROJECTION_CONFIG,
             )
             history_funfacts = build_history_funfacts(
                 all_sets, exercise_names=exercise_names, now=now_utc
