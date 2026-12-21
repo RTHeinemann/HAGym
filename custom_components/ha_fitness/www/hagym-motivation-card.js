@@ -1,5 +1,5 @@
 (() => {
-  const HAGYM_CARD_VERSION = "1.0.0.2";
+  const HAGYM_CARD_VERSION = "1.0.0.3";
   const HAGYM_CARD_UTILS_URL = `/hagym_static/hagym-card-utils.js?v=${HAGYM_CARD_VERSION}`;
   const HAGYM_CARD_UTILS_FALLBACK_URL = `/hagym_static/hagym-card-utils.js`;
   const getUtils = () => window.HAGymCardUtils;
@@ -113,6 +113,11 @@
         users.set(key, {
           userId: key,
           userName: userName || key,
+          // true sobald ein ECHTER Name (nicht der Roh-ID-Fallback)
+          // eintrudelt — Object.entries-Reihenfolge ist Ankunfts-
+          // ordnung, nicht alphabetisch, daher nicht rely-en dass
+          // die erste gesehene Entity den Namen trägt.
+          named: !!userName,
           goals: {}, // exercise_id -> {weight, reps, name, projection}
           current: {}, // exercise_id -> e1RM
           level: null,
@@ -121,8 +126,10 @@
           regularityCv: null,
           projection: null,
         });
-      } else if (userName && !users.get(key).userName) {
+      } else if (userName && !users.get(key).named) {
+        // Roh-ID-Fallback upgrade-n, sobald ein echter Name ankommt.
         users.get(key).userName = userName;
+        users.get(key).named = true;
       }
       return users.get(key);
     };
