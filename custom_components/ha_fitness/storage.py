@@ -325,6 +325,31 @@ class HAFitnessStore:
         """Return most recent set rows, optionally filtered by user."""
         return await self._hass.async_add_executor_job(self._get_recent_sets, limit, user_id)
 
+    async def async_get_latest_set_for_exercise(
+        self, user_id: str, exercise_id: str
+    ) -> dict[str, Any] | None:
+        """Newest set row for one user lane + exercise (H8 duplicate check)."""
+        return await self._hass.async_add_executor_job(
+            self._get_latest_set_for_exercise, user_id, exercise_id
+        )
+
+    def _get_latest_set_for_exercise(
+        self, user_id: str, exercise_id: str
+    ) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, user_id, exercise_id, weight, reps, created_at
+                FROM set_logs
+                WHERE user_id = ? AND exercise_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT 1
+                """,
+                (user_id, exercise_id),
+            ).fetchone()
+        item = _row_to_dict(row) if row is not None else None
+        return item
+
     async def async_get_user_sets_since(
         self, user_id: str, since_iso: str
     ) -> list[dict[str, Any]]:

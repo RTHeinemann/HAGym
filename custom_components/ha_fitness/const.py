@@ -127,6 +127,11 @@ ATTR_VISCERAL_FAT_LEVEL = "visceral_fat_level"
 ATTR_SOURCE = "source"
 
 # Exercise/set metric types
+# H8 (22.12.2026): Plausibilitaets-Grenzen fuer Satz-Eintraege.
+MAX_REPS = 50
+MAX_SET_WEIGHT_KG = 500.0
+DUPLICATE_SET_WINDOW_SECONDS = 60
+
 METRIC_TYPE_STRENGTH = "strength"
 METRIC_TYPE_BODYWEIGHT = "bodyweight"
 METRIC_TYPE_DURATION = "duration"

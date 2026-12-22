@@ -96,6 +96,7 @@ def _save_set_coordinator(workout_state, store):
         _store=store,
     )
     coord.resolve_user_id = AsyncMock(return_value="u1")
+    store.async_get_latest_set_for_exercise = AsyncMock(return_value=None)
     coord.exercise_id_from_input = MagicMock(return_value="bicep_curl")
     coord.exercise_display_name = MagicMock(return_value="Bizepscurl")
     coord._validate_set_inputs = MagicMock(return_value=[])
@@ -119,6 +120,7 @@ class TestSaveSetEquipmentOverride:
     async def test_open_workout_path_uses_override_by_id(self):
         store = MagicMock()
         store.async_get_current_open_workout = AsyncMock(return_value={"id": 7})
+        store.async_get_latest_set_for_exercise = AsyncMock(return_value=None)
         store.async_get_set_count_for_workout = AsyncMock(return_value=2)
         coord = _save_set_coordinator("ready", store)
         await coord.save_set(
@@ -133,6 +135,7 @@ class TestSaveSetEquipmentOverride:
     async def test_new_workout_path_uses_override(self):
         store = MagicMock()
         store.async_get_current_open_workout = AsyncMock(return_value=None)
+        store.async_get_latest_set_for_exercise = AsyncMock(return_value=None)
         store.async_start_workout = AsyncMock(return_value=9)
         store.async_finish_workout = AsyncMock()
         store.async_get_latest_workout_id_for_user_since = AsyncMock(return_value=None)

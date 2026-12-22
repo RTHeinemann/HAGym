@@ -79,6 +79,7 @@ def _coord(bw=76.8):
     coord.hass = MagicMock()
     store = MagicMock()
     store.async_get_current_open_workout = AsyncMock(return_value=None)
+    store.async_get_latest_set_for_exercise = AsyncMock(return_value=None)
     store.async_get_latest_workout_id_for_user_since = AsyncMock(return_value=None)
     store.async_start_workout = AsyncMock(return_value=42)
     store.async_finish_workout = AsyncMock()

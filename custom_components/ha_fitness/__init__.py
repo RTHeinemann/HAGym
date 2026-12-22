@@ -632,8 +632,12 @@ def _register_services(hass: HomeAssistant) -> None:
             errors.append("Exercise must not be empty.")
         if weight is not None and weight < 0:
             errors.append("Weight must be >= 0.")
+        if weight is not None and weight > 500.0:
+            errors.append("Weight must be <= 500 kg.")
         if reps < 1:
             errors.append("Reps must be >= 1.")
+        if reps > 50:
+            errors.append("Reps must be <= 50.")
 
         if errors:
             message = " ".join(errors)

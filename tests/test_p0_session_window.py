@@ -119,6 +119,7 @@ def _window_coordinator():
 
     store = MagicMock()
     store.async_get_current_open_workout = AsyncMock(return_value=None)
+    store.async_get_latest_set_for_exercise = AsyncMock(return_value=None)
 
     async def lookup(user_id, floor):
         return state["workout_id"]
@@ -233,6 +234,7 @@ def _volume_coordinator(exercise_row: dict, session_flag: bool = False):
     store = MagicMock()
     store.async_save_set = AsyncMock(return_value=1)
     store.async_get_current_open_workout = AsyncMock(return_value=None)
+    store.async_get_latest_set_for_exercise = AsyncMock(return_value=None)
     store.async_get_latest_workout_id_for_user_since = AsyncMock(return_value=None)
     store.async_start_workout = AsyncMock(return_value=9)
     store.async_finish_workout = AsyncMock()

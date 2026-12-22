@@ -47,6 +47,7 @@ from .history_funfacts import build_history_funfacts
 from .muscle_progress import build_user_muscle_progress
 from .body_trend import check_composition_consistency, trend_bodyweight_info
 from .load import build_user_load_status
+from .validation import is_duplicate_set, validate_set_range
 
 _LOGGER = logging.getLogger(__name__)
 _ANALYTICS_TOP_LIMIT = 20
@@ -2493,10 +2494,9 @@ class HAFitnessCoordinator:
         user_id: str | None = None,
         context_user_id: str | None = None,
     ) -> dict[str, Any]:
-        if weight < 0:
-            raise HomeAssistantError("weight must be >= 0.")
-        if reps < 1:
-            raise HomeAssistantError("reps must be >= 1.")
+        range_errors = validate_set_range(weight, reps)
+        if range_errors:
+            raise HomeAssistantError(" ".join(range_errors))
         exercise_row = self.get_exercise(exercise_id)
         if exercise_row is None:
             raise HomeAssistantError(f"Unknown exercise_id: {exercise_id}")
@@ -2546,10 +2546,18 @@ class HAFitnessCoordinator:
         set_type: str | None = None,
         quality_note: str | None = None,
     ) -> dict[str, Any]:
-        if weight is not None and weight < 0:
-            raise HomeAssistantError("weight must be >= 0.")
-        if reps is not None and reps < 1:
-            raise HomeAssistantError("reps must be >= 1.")
+        range_errors = validate_set_range(weight, reps)
+        if range_errors:
+            raise HomeAssistantError(" ".join(range_errors))
+        if created_at is not None:
+            # H8: Backdating nur ueber update_set — auditiert loggen.
+            existing = await self._store.async_get_set_log(set_id)
+            if existing and existing.get("created_at"):
+                _LOGGER.info(
+                    "HAGym update_set: created_at von %s auf %s geaendert "
+                    "(set_id=%s) — explizites Backdating",
+                    existing["created_at"], created_at.isoformat(), set_id,
+                )
         if exercise_id is not None:
             exercise_row = self.get_exercise(exercise_id)
             if exercise_row is None:
@@ -4343,10 +4351,11 @@ class HAFitnessCoordinator:
             message = " ".join(errors)
             _LOGGER.warning("HAGym save_current_set validation failed: %s", message)
             self.hass.async_create_task(
-                self.hass.components.persistent_notification.async_create(
-                    message=f"Cannot save set: {message}",
-                    title="HAGym – Save Set",
-                    notification_id="ha_fitness_save_set_error",
+                self.hass.services.async_call(
+                    "persistent_notification",
+                    "create",
+                    {"message": f"Cannot save set: {message}", "title": "HAGym – Save Set", "notification_id": "ha_fitness_save_set_error",},
+                    blocking=False,
                 )
             )
             raise HomeAssistantError(message)
@@ -4407,10 +4416,11 @@ class HAFitnessCoordinator:
             message = " ".join(errors)
             _LOGGER.warning("HAGym save_current_set_for_equipment validation failed: %s", message)
             self.hass.async_create_task(
-                self.hass.components.persistent_notification.async_create(
-                    message=f"Cannot save set: {message}",
-                    title="HAGym – Save Set",
-                    notification_id="ha_fitness_save_set_error",
+                self.hass.services.async_call(
+                    "persistent_notification",
+                    "create",
+                    {"message": f"Cannot save set: {message}", "title": "HAGym – Save Set", "notification_id": "ha_fitness_save_set_error",},
+                    blocking=False,
                 )
             )
             raise HomeAssistantError(message)
@@ -4457,10 +4467,11 @@ class HAFitnessCoordinator:
             message = " ".join(errors)
             _LOGGER.warning("HAGym async_save_current_activity validation failed: %s", message)
             self.hass.async_create_task(
-                self.hass.components.persistent_notification.async_create(
-                    message=message,
-                    title="HAGym - Save Activity",
-                    notification_id="ha_fitness_save_activity_error",
+                self.hass.services.async_call(
+                    "persistent_notification",
+                    "create",
+                    {"message": message, "title": "HAGym - Save Activity", "notification_id": "ha_fitness_save_activity_error",},
+                    blocking=False,
                 )
             )
             raise HomeAssistantError(message)
@@ -4604,13 +4615,30 @@ class HAFitnessCoordinator:
             message = " ".join(errors)
             _LOGGER.warning("HAGym save_set validation failed: %s", message)
             self.hass.async_create_task(
-                self.hass.components.persistent_notification.async_create(
-                    message=f"Cannot save set: {message}",
-                    title="HAGym – Save Set",
-                    notification_id="ha_fitness_save_set_error",
+                self.hass.services.async_call(
+                    "persistent_notification",
+                    "create",
+                    {"message": f"Cannot save set: {message}", "title": "HAGym – Save Set", "notification_id": "ha_fitness_save_set_error",},
+                    blocking=False,
                 )
             )
             raise HomeAssistantError(message)
+
+        # H8: Duplikat-Erkennung — gleicher Satz innerhalb von 60 s ist
+        # vermutlich ein Doppeltippen; lieber melden als still doppelt buchen.
+        if exercise_id is not None:
+            latest = await self._store.async_get_latest_set_for_exercise(
+                user_id, exercise_id
+            )
+            if is_duplicate_set(latest, exercise_id, weight, reps):
+                _LOGGER.warning(
+                    "HAGym save_set: moeglicher Duplikat abgelehnt (user=%s, exercise=%s)",
+                    user_id, exercise_id,
+                )
+                raise HomeAssistantError(
+                    f"Possible duplicate: {exercise_id} {weight:g} kg x {reps} "
+                    "was already logged within the last 60 seconds."
+                )
 
         if (
             self._workout_state == STATE_ACTIVE
@@ -4874,6 +4902,10 @@ class HAFitnessCoordinator:
                     "Reps must be at least 1.",
                 )
             )
+        # H8: Obergrenzen (Tippfehler-Fang) — Pure-Function-Guard.
+        for range_error in validate_set_range(weight, reps):
+            if range_error not in ("Weight must be >= 0.", "Reps must be >= 1."):
+                errors.append(range_error)
         return errors
 
     def _validate_current_activity_inputs(
