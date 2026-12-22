@@ -21,6 +21,7 @@ from .const import (
     METRIC_TYPE_STRENGTH,
 )
 from .coordinator import HAFitnessCoordinator
+from .muscle_activity import DEFAULT_PERIOD as MUSCLE_ACTIVITY_DEFAULT_PERIOD
 from .muscle_progress import (
     DEFAULT_MIN_TREND_DAYS,
     DEFAULT_MIN_TREND_SPAN_DAYS,
@@ -139,6 +140,7 @@ async def async_setup_entry(
         entities.extend(_build_per_user_strength_goal_entities(coordinator, entry, user))
         entities.extend(_build_per_user_strength_level_entities(coordinator, entry, user))
         entities.extend(_build_per_user_muscle_progress_entities(coordinator, entry, user))
+        entities.extend(_build_per_user_muscle_activity_entities(coordinator, entry, user))
         entities.extend(_build_per_user_load_entities(coordinator, entry, user))
         for exercise_id in coordinator.enabled_exercise_ids:
             entities.extend(_build_per_user_exercise_entities(coordinator, entry, user, exercise_id))
@@ -2595,6 +2597,69 @@ def _build_per_user_muscle_progress_entities(
 ) -> list[SensorEntity]:
     """Build the single muscle-progress overview sensor for one user (Phase 3c)."""
     return [HAFitnessUserMuscleProgressSensor(coordinator, entry, user)]
+
+
+class HAFitnessUserMuscleActivitySensor(_HAFitnessSensorBase):
+    """Muscle Body Map: periodische Aktivitaet pro Muskelgruppe (Lucas 22.12.).
+
+    State = Anzahl Gruppen mit Daten im Default-Zeitraum (28 d).
+    Das Bundle (alle 4 Zeitraeume) liegt in den Attributen unter
+    ``muscle_activity`` mit Flag ``is_muscle_activity`` fuer Card-Discovery.
+    Ehrlich: Gruppen ohne Daten erscheinen mit Null-Werten (enabled-Gruppen),
+    keine Vermischung mit „nicht trainiert" ohne Historie.
+    """
+
+    def __init__(
+        self,
+        coordinator: HAFitnessCoordinator,
+        entry: ConfigEntry,
+        user: dict[str, Any],
+    ) -> None:
+        super().__init__(coordinator, entry)
+        self._coordinator = coordinator
+        self._entry = entry
+        self._user_id = user["id"]
+        self._attr_unique_id = (
+            f"{entry.entry_id}_user_{self._user_id}_muscle_activity"
+        )
+        self._attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def name(self) -> str:
+        """Muskelaktivitaet + owning user (per-user entities)."""
+        user_name = self._coordinator.user_display_name(self._user_id)
+        return f"Muskelaktivität · {user_name}"
+
+    @property
+    def native_value(self) -> int:
+        """Anzahl Gruppen mit Daten im Default-Zeitraum (28 d)."""
+        bundle = self._coordinator.get_user_muscle_activity(self._user_id)
+        period = MUSCLE_ACTIVITY_DEFAULT_PERIOD
+        return sum(
+            1
+            for group in bundle.values()
+            if isinstance(group, dict)
+            and (group.get("periods") or {}).get(period, {}).get("sets", 0) > 0
+        )
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Vollstaendiges Bundle + Kontext fuer Cards/Automationen."""
+        bundle = self._coordinator.get_user_muscle_activity(self._user_id)
+        return {
+            "user_id": self._user_id,
+            "user_name": self._coordinator.user_display_name(self._user_id),
+            "is_muscle_activity": True,
+            "default_period": MUSCLE_ACTIVITY_DEFAULT_PERIOD,
+            "muscle_activity": bundle,
+        }
+
+
+def _build_per_user_muscle_activity_entities(
+    coordinator: HAFitnessCoordinator, entry: ConfigEntry, user: dict[str, Any]
+) -> list[SensorEntity]:
+    """Build the single muscle-activity overview sensor for one user."""
+    return [HAFitnessUserMuscleActivitySensor(coordinator, entry, user)]
 
 
 class HAFitnessLoadSensor(_HAFitnessSensorBase):

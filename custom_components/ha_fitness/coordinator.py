@@ -44,6 +44,7 @@ from .projection import ProjectionConfig, build_user_projections
 from .standards import CLASSIFIABLE_PATTERNS, normalize_sex
 from .auto_goals import build_user_strength_levels
 from .history_funfacts import build_history_funfacts
+from .muscle_activity import build_user_muscle_activity
 from .muscle_progress import build_user_muscle_progress
 from .body_trend import check_composition_consistency, trend_bodyweight_info
 from .load import build_user_load_status
@@ -1081,6 +1082,19 @@ class HAFitnessCoordinator:
         stats = self._user_statistics.get(user_id) or {}
         progress = stats.get("muscle_progress")
         return dict(progress) if progress else {}
+
+    def get_user_muscle_activity(self, user_id: str) -> dict[str, dict[str, Any]]:
+        """Return the Muscle Body Map activity bundle for one user lane.
+
+        Shape: {muscle_group_id: {name, last_trained, days_since_last,
+        periods: {last_7_days|last_14_days|last_28_days|last_12_weeks:
+        {training_days, sets, weighted_volume, top_exercises}}}}.
+        Enabled groups without data appear zeroed; empty dict only when
+        no stats are cached yet.
+        """
+        stats = self._user_statistics.get(user_id) or {}
+        activity = stats.get("muscle_activity")
+        return dict(activity) if activity else {}
 
     def get_user_load_status(self, user_id: str) -> dict[str, Any]:
         """Return the H3 load-management bundle for one user lane.
@@ -3954,6 +3968,23 @@ class HAFitnessCoordinator:
                 group_names=group_names,
                 now=now_utc,
             )
+            # --- Muscle Body Map: periodische Aktivitaet (7/14/28/84 d) ---
+            # double_count nur aus dem Uebungs-Katalog (nicht Session-Override:
+            # die persistierte Volumenlogik hat das Flag schon beim Speichern
+            # eingebaut; die Formel hier spiegelt _persist_set).
+            double_count_map = {
+                ex_id: int(row.get("doppel_zaehlen") or 0) == 1
+                for ex_id, row in (self._exercise_by_id or {}).items()
+            }
+            muscle_activity = build_user_muscle_activity(
+                user_sets=all_sets,
+                muscle_map=muscle_map,
+                exercise_names=exercise_names,
+                group_names=group_names,
+                now=now_utc,
+                double_count_by_exercise=double_count_map,
+                all_group_ids=sorted(enabled_group_ids),
+            )
             # --- H3: Belastungssteuerung (ACWR + Volumen-Landmarks) --------
             trend_values = [
                 bundle.get("trend_pct")
@@ -4003,6 +4034,7 @@ class HAFitnessCoordinator:
                 "strength_levels": strength_levels,
                 "history_funfacts": history_funfacts,
                 "muscle_progress": muscle_progress,
+                "muscle_activity": muscle_activity,
                 "load_status": load_status,
             }
         self._user_statistics = new_stats

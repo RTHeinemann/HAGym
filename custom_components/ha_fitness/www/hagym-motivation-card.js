@@ -529,6 +529,14 @@
 
       if (!this.shadowRoot) this.attachShadow({ mode: "open" });
       this.shadowRoot.innerHTML = `${STYLE_HTML}<ha-card>${bodyHtml}</ha-card>`;
+      // Eingebettete Muscle Body Map: Fokus + hass vom Eltern-Element
+      // uebergeben (Shadow-DOM-Kinder erhalten hass nicht automatisch von HA).
+      const mapCard = this.shadowRoot.querySelector("hagym-muscle-map-card");
+      if (mapCard && this._hass) {
+        mapCard.embedded = true;
+        mapCard.focusUserId = focusUserId || null;
+        mapCard.hass = this._hass;
+      }
       this._bindShadowEvents();
     }
 
@@ -588,6 +596,7 @@
           ${chipsHtml}
         </div>
         ${heatmapHtml}
+        <hagym-muscle-map-card></hagym-muscle-map-card>
         ${ringsHtml}
         ${ladderHtml}
         ${compareHtml}
