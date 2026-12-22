@@ -34,7 +34,7 @@
     `<span class="conf ${num(c)>=0.6?"high":num(c)>=0.35?"mid":"low"}" title="Sicherheit des Trends">${num(c)>=0.6?"sicher":num(c)>=0.35?"mittel":"unsicher"} · ${Math.round(num(c)*100)} %</span>`;
   const trendDetail = pr => num(pr?.trend_pct)==null
     ? `<span class="muted">${esc(TREND_REASON_LABELS[pr?.trend_reason] || "kein Trend")}</span>`
-    : `<strong>${trendLabel(pr.trend_pct)}</strong> ${confidenceChip(pr.trend_confidence)}`;
+    : `<strong>${trendLabel(pr.trend_pct)}</strong> ${confidenceChip(pr?.trend_confidence)}`;
   const ratioText = pr => num(pr?.ratio)==null ? "–" :
     `${num(pr.ratio).toLocaleString("de-DE",{maximumFractionDigits:2})}× KG${pr.ratio_basis==="secondary_fallback"?' <span class="muted">(sekundär)</span>':""}`;
   const e1rmText = pr => num(pr?.e1rm_current)==null ? "–" : fmt(pr.e1rm_current, " kg");
@@ -243,7 +243,7 @@
       <div class="stats kraft" aria-live="polite">
         <div><b>${ratioText(pr)}</b>Ratio</div>
         <div><b>${e1rmText(pr)}</b>e1RM</div>
-        <div class="trendcell"><b class="trendbig">${num(pr?.trend_pct)==null ? "–" : trendLabel(pr.trend_pct)}</b>${confidenceChip(pr.trend_confidence)}</div>
+        <div class="trendcell"><b class="trendbig">${num(pr?.trend_pct)==null ? "–" : trendLabel(pr.trend_pct)}</b>${confidenceChip(pr?.trend_confidence)}</div>
       </div>
       <details><summary>Übungen &amp; Krafttrend ${arrow}</summary>
         ${exercises.map(t=>`<div class="line"><strong>${esc(t.name)}</strong>
