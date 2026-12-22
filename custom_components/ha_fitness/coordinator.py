@@ -45,6 +45,7 @@ from .standards import CLASSIFIABLE_PATTERNS, normalize_sex
 from .auto_goals import build_user_strength_levels
 from .history_funfacts import build_history_funfacts
 from .muscle_progress import build_user_muscle_progress
+from .body_trend import check_composition_consistency, trend_bodyweight_info
 from .load import build_user_load_status
 
 _LOGGER = logging.getLogger(__name__)
@@ -1217,6 +1218,19 @@ class HAFitnessCoordinator:
             self._user_body_metrics.setdefault(user_id, {})[metric] = float(value)
         if bodyweight is not None:
             await self.async_set_user_bodyweight(user_id, bodyweight, source)
+        # H4: Kompositions-Arithmetik als Warnung (nie blockierend).
+        try:
+            merged = dict(self._user_body_metrics.get(user_id) or {})
+            if bodyweight is not None:
+                merged["bodyweight"] = float(bodyweight)
+            for warning in check_composition_consistency(
+                bodyweight=merged.get("bodyweight"),
+                body_fat_pct=merged.get("body_fat_pct"),
+                muscle_mass_kg=merged.get("muscle_mass_kg"),
+            ):
+                _LOGGER.warning("HAGym: Körperkomposition (%s): %s", user_id, warning)
+        except Exception:  # noqa: BLE001 - Check darf den Save nie brechen
+            _LOGGER.exception("HAGym: Kompositions-Check fehlgeschlagen")
         self._notify_listeners()
         return user_id
 
@@ -3859,7 +3873,18 @@ class HAFitnessCoordinator:
             # --- Phase 3a.1: persönliche-Historie-Funfacts (komplette Historie) ---
             all_sets = await self._store.async_get_user_sets(uid)
             goals = self.get_user_strength_goals(uid)
+            # H4: Trendgewicht (7-Tage-Median) statt Momentaufnahme;
+            # Fallback = juengster bekannter Wert.
             bodyweight = self._user_bodyweights.get(uid)
+            try:
+                bw_history = await self._store.async_get_user_bodyweight_history(
+                    uid, limit=50
+                )
+                trend_info = trend_bodyweight_info(bw_history, now=now_utc)
+                if trend_info.get("trend_weight") is not None:
+                    bodyweight = float(trend_info["trend_weight"])
+            except Exception:  # noqa: BLE001 - Trend ist Bonus, nie fatal
+                _LOGGER.exception("HAGym: Trendgewicht fuer %s nicht berechenbar", uid)
             name_ids = {str(r.get("exercise_id") or "").strip() for r in recent_sets}
             name_ids |= {str(r.get("exercise_id") or "").strip() for r in all_sets}
             name_ids |= {str(k) for k in goals}

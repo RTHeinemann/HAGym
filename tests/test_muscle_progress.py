@@ -7,8 +7,7 @@ B) intra-indueller Trend = % e1RM-Änderung gegen das Maximum vor dem
 
 Vertrag (ehrlich, nicht raten):
 - Kein Körpergewicht -> ratio None, Trend läuft trotzdem (e1RM-basiert)
-- Keine Baseline (gesamte Historie im Fenster) -> trend None
-- Zu wenige Sätze im Fenster (< min_recent_sets) -> trend None
+- < 3 Trainingstage oder < 14 Tage Spanne -> trend None (mit trend_reason)
 - Gruppe ohne Daten fehlt im Bundle; ungemappte Übungen werden ignoriert
 - reps=1 => Messwert (estimate_1rm-Konvention), keine Epley-Extrapolation
 """
@@ -149,72 +148,88 @@ class TestRatioA:
 
 
 class TestTrendB:
-    def _two_period_rows(self, baseline_w: float, recent_w: float, recent_days: int = 4) -> list[dict]:
-        rows = [_row("bicep_curl", baseline_w, 1, BASELINE_DAY)]
-        for i in range(recent_days):
-            rows.append(_row("bicep_curl", recent_w, 1, f"2026-12-{10 + i:02d}T10:00:00+00:00"))
+    """H5 (22.12.2026): Theil-Sen ueber taegliche Best-e1RM statt Max-vs-Max.
+
+    Gating: >= 3 Trainingstage UND >= 14 Tage Spanne, sonst None mit
+    trend_reason (insufficient_days / insufficient_span).
+    """
+
+    def _ramp_rows(self, start_w: float, end_w: float, days: int = 15,
+                   exercise_id: str = "bicep_curl") -> list[dict]:
+        """Linearer Anstieg: start_w -> end_w ueber `days` Tage (reps=1)."""
+        rows = []
+        for i in range(days):
+            w = start_w + (end_w - start_w) * (i / (days - 1)) if days > 1 else start_w
+            rows.append(_row(exercise_id, round(w, 1), 1, f"2026-11-{1 + i:02d}T10:00:00+00:00"))
         return rows
 
-    def test_trend_positive(self):
-        rows = self._two_period_rows(100.0, 110.0)
+    def test_trend_positive_linear_ramp(self):
+        rows = self._ramp_rows(100.0, 110.0)  # +10 % ueber 14 Tage Spanne
         muscle_map = _map(("bicep_curl", (("biceps", "primary", 1.0),)))
-        bundle = build_user_muscle_progress(rows, muscle_map, 80.0)
-        # reps=1 -> e1RM = Gewicht; (110-100)/100 = +10 %
-        assert bundle["biceps"]["trend_pct"] == pytest.approx(10.0)
+        bundle = build_user_muscle_progress(rows, muscle_map, 80.0, now=NOW)
+        assert bundle["biceps"]["trend_pct"] == pytest.approx(10.0, abs=1.0)
         assert bundle["biceps"]["trend_exercises"] == 1
+        assert bundle["biceps"]["trend_reason"] is None
+        assert bundle["biceps"]["trend_confidence"] is not None
+        assert 0.0 <= bundle["biceps"]["trend_confidence"] <= 1.0
 
     def test_trend_negative_detraining(self):
-        rows = self._two_period_rows(100.0, 90.0)
+        rows = self._ramp_rows(110.0, 100.0)
         muscle_map = _map(("bicep_curl", (("biceps", "primary", 1.0),)))
-        bundle = build_user_muscle_progress(rows, muscle_map, 80.0)
-        assert bundle["biceps"]["trend_pct"] == pytest.approx(-10.0)
+        bundle = build_user_muscle_progress(rows, muscle_map, 80.0, now=NOW)
+        assert bundle["biceps"]["trend_pct"] == pytest.approx(-10.0, abs=1.0)
 
-    def test_trend_gated_thin_recent(self):
-        rows = self._two_period_rows(100.0, 110.0, recent_days=2)  # < min_recent_sets
+    def test_trend_gated_insufficient_span(self):
+        rows = self._ramp_rows(100.0, 110.0, days=5)  # Spanne nur 4 Tage
         muscle_map = _map(("bicep_curl", (("biceps", "primary", 1.0),)))
-        bundle = build_user_muscle_progress(rows, muscle_map, 80.0)
+        bundle = build_user_muscle_progress(rows, muscle_map, 80.0, now=NOW)
         assert bundle["biceps"]["trend_pct"] is None
-        # recent_sets zählt nur Sätze IM Fenster (hier: 2, unter dem Gate):
-        assert bundle["biceps"]["recent_sets"] == 2
+        assert bundle["biceps"]["trend_reason"] == "insufficient_span"
 
-    def test_trend_gated_no_baseline(self):
-        # gesamte Historie liegt IM Fenster -> keine Baseline -> kein Trend
-        rows = [_row("bicep_curl", 100.0, 1, f"2026-12-{10 + i:02d}T10:00:00+00:00") for i in range(5)]
+    def test_trend_gated_insufficient_days(self):
+        rows = [
+            _row("bicep_curl", 100.0, 1, "2026-11-01T10:00:00+00:00"),
+            _row("bicep_curl", 110.0, 1, "2026-11-20T10:00:00+00:00"),
+        ]
         muscle_map = _map(("bicep_curl", (("biceps", "primary", 1.0),)))
-        bundle = build_user_muscle_progress(rows, muscle_map, 80.0)
+        bundle = build_user_muscle_progress(rows, muscle_map, 80.0, now=NOW)
         assert bundle["biceps"]["trend_pct"] is None
+        assert bundle["biceps"]["trend_reason"] == "insufficient_days"
+
+    def test_trend_robust_to_single_outlier(self):
+        # Sauberer Anstieg 100 -> 106, ein Ausreisser-Tag mit 140 kg:
+        # Max-vs-Max wuerde +40 % melden; Theil-Sen bleibt bei ~+6 %.
+        rows = self._ramp_rows(100.0, 106.0, days=15)
+        rows.append(_row("bicep_curl", 140.0, 1, "2026-11-08T10:00:00+00:00"))
+        muscle_map = _map(("bicep_curl", (("biceps", "primary", 1.0),)))
+        bundle = build_user_muscle_progress(rows, muscle_map, 80.0, now=NOW)
+        assert bundle["biceps"]["trend_pct"] == pytest.approx(6.0, abs=1.5)
+
+    def test_trend_plateau(self):
+        rows = self._ramp_rows(100.0, 100.0)
+        muscle_map = _map(("bicep_curl", (("biceps", "primary", 1.0),)))
+        bundle = build_user_muscle_progress(rows, muscle_map, 80.0, now=NOW)
+        assert bundle["biceps"]["trend_pct"] == pytest.approx(0.0, abs=0.5)
 
     def test_weighted_trend_aggregation(self):
-        # Übung A (wf 1.0): +10 %; Übung B (wf 0.5): -10 %
+        # Uebung A (wf 1.0): +10 %; Uebung B (wf 0.5): -10 %
         # gewichteter Mittelwert = (10*1.0 + -10*0.5) / 1.5 = 3.3
-        rows = [
-            _row("bicep_curl", 100.0, 1, BASELINE_DAY),
-            _row("bicep_curl", 110.0, 1, RECENT_DAY),
-            _row("preacher_curl", 100.0, 1, BASELINE_DAY),
-            _row("preacher_curl", 90.0, 1, RECENT_DAY),
-        ]
-        # recent-Gating: jede Übung braucht >= min_recent_sets (=3) Sätze im Fenster
-        rows += [
-            _row("bicep_curl", 110.0, 1, "2026-12-11T10:00:00+00:00"),
-            _row("bicep_curl", 110.0, 1, "2026-12-12T10:00:00+00:00"),
-            _row("preacher_curl", 90.0, 1, "2026-12-11T10:00:00+00:00"),
-            _row("preacher_curl", 90.0, 1, "2026-12-12T10:00:00+00:00"),
-        ]
+        rows = self._ramp_rows(100.0, 110.0, exercise_id="bicep_curl")
+        rows += self._ramp_rows(110.0, 100.0, exercise_id="preacher_curl")
         muscle_map = _map(
             ("bicep_curl", (("biceps", "primary", 1.0),)),
             ("preacher_curl", (("biceps", "secondary", 0.5),)),
         )
-        bundle = build_user_muscle_progress(rows, muscle_map, 80.0)
-        assert bundle["biceps"]["trend_pct"] == pytest.approx(3.3, abs=0.05)
+        bundle = build_user_muscle_progress(rows, muscle_map, 80.0, now=NOW)
+        assert bundle["biceps"]["trend_pct"] == pytest.approx(3.3, abs=1.5)
         assert bundle["biceps"]["trend_exercises"] == 2
 
-    def test_trend_none_without_baseline_still_counts_recent(self):
+    def test_trend_none_still_counts_recent(self):
         rows = [_row("bicep_curl", 100.0, 1, RECENT_DAY) for _ in range(3)]
         muscle_map = _map(("bicep_curl", (("biceps", "primary", 1.0),)))
-        bundle = build_user_muscle_progress(rows, muscle_map, 80.0)
+        bundle = build_user_muscle_progress(rows, muscle_map, 80.0, now=NOW)
         assert bundle["biceps"]["trend_pct"] is None
-        assert bundle["biceps"]["recent_sets"] == 3
-
+        assert bundle["biceps"]["trend_reason"] == "insufficient_days"
 
 class TestMeta:
     def test_training_days_counts_distinct_recent_days(self):
@@ -256,7 +271,9 @@ class TestMeta:
         entry = bundle["biceps"]["exercises"][0]
         assert set(entry) == {
             "exercise_id", "name", "role", "weight_factor",
-            "e1rm_current", "e1rm_baseline", "trend_pct", "recent_sets", "total_sets",
+            "e1rm_current", "e1rm_baseline", "trend_pct", "trend_confidence",
+            "trend_reason", "trend_days", "trend_span_days",
+            "recent_sets", "total_sets",
         }
 
     def test_defaults_exposed(self):

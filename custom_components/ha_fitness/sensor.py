@@ -21,7 +21,11 @@ from .const import (
     METRIC_TYPE_STRENGTH,
 )
 from .coordinator import HAFitnessCoordinator
-from .muscle_progress import DEFAULT_MIN_RECENT_SETS, DEFAULT_WINDOW_DAYS
+from .muscle_progress import (
+    DEFAULT_MIN_TREND_DAYS,
+    DEFAULT_MIN_TREND_SPAN_DAYS,
+    DEFAULT_WINDOW_DAYS,
+)
 from .strength import DATA_QUALITY_L2, DATA_QUALITY_L3
 from .standards import CLASSIFIABLE_PATTERNS
 
@@ -2580,7 +2584,8 @@ class HAFitnessUserMuscleProgressSensor(_HAFitnessSensorBase):
             "group_count": len(bundle),
             "bodyweight_kg": self._coordinator.get_user_bodyweight(self._user_id),
             "window_days": DEFAULT_WINDOW_DAYS,
-            "min_recent_sets": DEFAULT_MIN_RECENT_SETS,
+            "min_trend_days": DEFAULT_MIN_TREND_DAYS,
+            "min_trend_span_days": DEFAULT_MIN_TREND_SPAN_DAYS,
             "muscle_groups": bundle,
         }
 

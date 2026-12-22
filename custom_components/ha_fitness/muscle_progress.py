@@ -9,16 +9,19 @@ A) Relative Staerke-Ratio: e1RM / Koerpergewicht pro Muskelgruppe.
    Ohne externe Normen ueber User hinweg vergleichbar; Headline =
    maximale Ratio ueber die PRIMARY-Mappings der Gruppe.
 
-B) Intra-indueller Trend: e1RM-Aenderung pro Uebung gegen ein
-  _frueheres Fenster (recent max vs. Vor-Fenster-Max), gewichtet
-   mit dem Mapping-weight_factor auf Muskelgruppe aggregiert.
-   Das ist das staerkste "Kommt der Client voran"-Signal —
-   funktioniert fuer jede Uebung, ohne Norm-Problem.
+B) Intra-indueller Trend (H5, 22.12.2026): Theil-Sen-Robuststeigung
+  ueber die Taeglichen Best-e1RM-Werte (Median aller Paar-Steilheiten,
+  resistent gegen Ausreisser) statt Max-vs-Max. trend_pct = gefittete
+  Aenderung ueber die beobachtete Spanne in %; trend_confidence aus
+  Residual-Streuung und Anzahl der Trainingstage. Gating: mindestens
+  3 Trainingstage und >= 14 Tage Spanne, sonst ehrlich None mit
+  Grund (insufficient_days / insufficient_span).
 
 Ehrlich-Regeln (gleiche Philosophie wie der Rest der Coaching-Schicht):
 - Kein Koerpergewicht -> ratio None (Trend laeuft weiter, e1RM-basiert)
 - Keine Baseline (gesamte Historie im aktuellen Fenster) -> trend None
-- Zu wenige Sätze im aktuellen Fenster (< min_recent_sets) -> trend None
+- Weniger als 3 Trainingstage oder < 14 Tage Spanne -> trend None
+  (mit trend_reason)
 - Gruppen ohne Daten fehlen im Bundle (kein Raten, keine Platzhalter)
 - Cardio-Sätze mit weight=None/0 liefern estimate_1rm=None und
   fallen dadurch automatisch raus — das M:N-Mapping ist der Filter.
@@ -33,12 +36,19 @@ from .strength import estimate_1rm
 
 __all__ = [
     "build_user_muscle_progress",
+    "theil_sen_trend",
     "DEFAULT_WINDOW_DAYS",
+    "DEFAULT_MIN_TREND_DAYS",
+    "DEFAULT_MIN_TREND_SPAN_DAYS",
     "DEFAULT_MIN_RECENT_SETS",
 ]
 
 DEFAULT_WINDOW_DAYS = 28
-DEFAULT_MIN_RECENT_SETS = 3
+# H5: Theil-Sen-Gating (ersetzt das alte min_recent_sets-Gate).
+DEFAULT_MIN_TREND_DAYS = 3
+DEFAULT_MIN_TREND_SPAN_DAYS = 14
+# Backwards-compat-Alias (frueheres min_recent_sets-Gate).
+DEFAULT_MIN_RECENT_SETS = DEFAULT_MIN_TREND_DAYS
 
 
 def _parse_dt(value: object) -> Optional[datetime]:
@@ -83,6 +93,93 @@ def _weighted_mean_trend(entries: list[tuple[Optional[float], float]]) -> tuple[
     return round(mean, 1), len(pairs)
 
 
+def _median(values: list[float]) -> float:
+    """Median einer nicht-leeren Liste."""
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 == 1 else (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
+def theil_sen_trend(
+    daily_best: dict[str, float],
+    min_days: int = DEFAULT_MIN_TREND_DAYS,
+    min_span_days: int = DEFAULT_MIN_TREND_SPAN_DAYS,
+) -> dict[str, Any]:
+    """Theil-Sen-Trend über tägliche Best-e1RM-Werte (H5).
+
+    ``daily_best``: {ISO-Datum: bestes e1RM an diesem Tag}. Steigung =
+    Median aller paarweisen Steigungen (robust gegen Ausreißer);
+    Achsenabschnitt = Median(y - slope*x). trend_pct = gefittete
+    Änderung über die beobachtete Spanne relativ zum Fit am
+    ersten Tag, in Prozent.
+
+    Gating: < ``min_days`` Trainingstage -> ``insufficient_days``;
+    Spanne < ``min_span_days`` -> ``insufficient_span``; sonst
+    trend_pct + trend_confidence (0-1, aus Residual-MAD relativ zum
+    Niveau und Tageszahl).
+    """
+    if not daily_best:
+        return {"trend_pct": None, "trend_confidence": None, "trend_reason": "no_data",
+                "trend_days": 0, "trend_span_days": 0}
+    points = sorted((key, float(value)) for key, value in daily_best.items())
+    n = len(points)
+    if n < 2:
+        return {"trend_pct": None, "trend_confidence": None, "trend_reason": "insufficient_days",
+                "trend_days": n, "trend_span_days": 0}
+    try:
+        first_day = datetime.fromisoformat(points[0][0]).date()
+        last_day = datetime.fromisoformat(points[-1][0]).date()
+    except ValueError:
+        return {"trend_pct": None, "trend_confidence": None, "trend_reason": "no_data",
+                "trend_days": n, "trend_span_days": 0}
+    span_days = (last_day - first_day).days
+    if n < min_days:
+        return {"trend_pct": None, "trend_confidence": None, "trend_reason": "insufficient_days",
+                "trend_days": n, "trend_span_days": span_days}
+    if span_days < min_span_days:
+        return {"trend_pct": None, "trend_confidence": None, "trend_reason": "insufficient_span",
+                "trend_days": n, "trend_span_days": span_days}
+
+    # Bei sehr vielen Tagen ausduennen, damit die O(n^2)-Paare handlich bleiben.
+    if n > 200:
+        step = (n + 199) // 200
+        points = points[::step]
+        n = len(points)
+    xs = [(datetime.fromisoformat(key).date() - first_day).days for key, _ in points]
+    ys = [value for _, value in points]
+
+    slopes: list[float] = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            dx = xs[j] - xs[i]
+            if dx > 0:
+                slopes.append((ys[j] - ys[i]) / dx)
+    if not slopes:
+        return {"trend_pct": None, "trend_confidence": None, "trend_reason": "insufficient_days",
+                "trend_days": len(xs), "trend_span_days": span_days}
+    slope = _median(slopes)
+    intercept = _median([y - slope * x for x, y in zip(xs, ys)])
+    fitted_first = intercept
+    if fitted_first is None or fitted_first <= 0:
+        return {"trend_pct": None, "trend_confidence": None, "trend_reason": "no_data",
+                "trend_days": len(xs), "trend_span_days": span_days}
+    trend_pct = round(slope * span_days / fitted_first * 100.0, 1)
+
+    # Confidence: Residual-MAD relativ zum Niveau + Tageszahl.
+    residuals = [y - (intercept + slope * x) for x, y in zip(xs, ys)]
+    mad = _median([abs(r - _median(residuals)) for r in residuals])
+    level = max(_median(ys), 1e-9)
+    spread = mad / level
+    confidence = max(0.0, min(1.0, 1.0 - spread / 0.05)) * min(1.0, len(xs) / 7.0)
+    return {
+        "trend_pct": trend_pct,
+        "trend_confidence": round(confidence, 2),
+        "trend_reason": None,
+        "trend_days": len(xs),
+        "trend_span_days": span_days,
+    }
+
+
 def build_user_muscle_progress(
     user_sets: list[dict[str, Any]],
     muscle_map: dict[str, list[dict[str, Any]]],
@@ -91,7 +188,8 @@ def build_user_muscle_progress(
     group_names: Optional[dict[str, str]] = None,
     now: Optional[datetime] = None,
     window_days: int = DEFAULT_WINDOW_DAYS,
-    min_recent_sets: int = DEFAULT_MIN_RECENT_SETS,
+    min_trend_days: int = DEFAULT_MIN_TREND_DAYS,
+    min_trend_span_days: int = DEFAULT_MIN_TREND_SPAN_DAYS,
 ) -> dict[str, dict[str, Any]]:
     """Build the per-muscle-group progress bundle for one user lane.
 
@@ -138,10 +236,16 @@ def build_user_muscle_progress(
                 "recent_count": 0,
                 "total_count": 0,
                 "days": set(),
+                "daily_best": {},
             },
         )
         agg["total_count"] += 1
         if e1rm is not None:
+            if dt is not None:
+                day_key = dt.date().isoformat()
+                prev_best = agg["daily_best"].get(day_key)
+                if prev_best is None or e1rm > prev_best:
+                    agg["daily_best"][day_key] = e1rm
             current = agg["e1rm_current"]
             if current is None or e1rm > current:
                 agg["e1rm_current"] = e1rm
@@ -168,15 +272,16 @@ def build_user_muscle_progress(
         baseline_e1rm = agg["e1rm_baseline"]
         recent_max = agg["e1rm_recent_max"]
         recent_count = agg["recent_count"]
-        trend_gated = (
-            baseline_e1rm is not None
-            and baseline_e1rm > 0
-            and recent_max is not None
-            and recent_count >= min_recent_sets
+        # H5: Theil-Sen ueber die taeglichen Best-e1RM-Werte (ganze
+        # Historie, robust gegen Ausreisser) statt Max-vs-Max.
+        trend_result = theil_sen_trend(
+            agg["daily_best"],
+            min_days=min_trend_days,
+            min_span_days=min_trend_span_days,
         )
-        trend_pct: Optional[float] = None
-        if trend_gated:
-            trend_pct = round((recent_max - baseline_e1rm) / baseline_e1rm * 100.0, 1)
+        trend_pct: Optional[float] = trend_result["trend_pct"]
+        trend_confidence = trend_result["trend_confidence"]
+        trend_reason = trend_result["trend_reason"]
 
         for mapping in mappings:
             mg_id = str(mapping.get("muscle_group_id") or "").strip()
@@ -198,10 +303,14 @@ def build_user_muscle_progress(
                     "ratio_basis": None,
                     "e1rm_current": None,
                     "trend_pct": None,
+                    "trend_confidence": None,
+                    "trend_reason": None,
                     "trend_exercises": 0,
                     "recent_sets": 0,
                     "training_days": 0,
                     "_trend_entries": [],
+                    "_trend_conf_entries": [],
+                    "_trend_reasons": [],
                     "_primary_ratios": [],
                     "_all_ratios": [],
                     "_e1rm_primary": None,
@@ -213,6 +322,10 @@ def build_user_muscle_progress(
             bundle["recent_sets"] += recent_count
             bundle["_days"] |= agg["days"]
             bundle["_trend_entries"].append((trend_pct, weight_factor))
+            if trend_confidence is not None:
+                bundle["_trend_conf_entries"].append((trend_confidence, weight_factor))
+            if trend_reason is not None:
+                bundle["_trend_reasons"].append(trend_reason)
             if current_e1rm is not None:
                 # e1rm_current folgt der Ratio-Basis (primary wenn vorhanden,
                 # sonst secondary-Fallback) — damit ratio == e1rm/KG exakt gilt.
@@ -241,6 +354,10 @@ def build_user_muscle_progress(
                         round(baseline_e1rm, 1) if baseline_e1rm is not None else None
                     ),
                     "trend_pct": trend_pct,
+                    "trend_confidence": trend_confidence,
+                    "trend_reason": trend_reason,
+                    "trend_days": trend_result["trend_days"],
+                    "trend_span_days": trend_result["trend_span_days"],
                     "recent_sets": recent_count,
                     "total_sets": agg["total_count"],
                 }
@@ -250,6 +367,20 @@ def build_user_muscle_progress(
     result: dict[str, dict[str, Any]] = {}
     for mg_id, bundle in groups.items():
         trend_pct, trend_count = _weighted_mean_trend(bundle.pop("_trend_entries"))
+        _conf_entries = bundle.pop("_trend_conf_entries")
+        _reasons = bundle.pop("_trend_reasons")
+        if _conf_entries:
+            bundle["trend_confidence"], _ = _weighted_mean_trend(_conf_entries)
+            bundle["trend_confidence"] = round(float(bundle["trend_confidence"]), 2)
+        else:
+            bundle["trend_confidence"] = None
+        if trend_pct is not None:
+            bundle["trend_reason"] = None
+        elif _reasons:
+            # Haeufigster Grund unter den Uebungen mit Daten.
+            bundle["trend_reason"] = max(set(_reasons), key=_reasons.count)
+        else:
+            bundle["trend_reason"] = "no_data"
         primary_ratios = bundle.pop("_primary_ratios")
         all_ratios = bundle.pop("_all_ratios")
         exercises = bundle.pop("_exercises")
