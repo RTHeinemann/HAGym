@@ -25,6 +25,19 @@
   const fmt = (v,unit="") => num(v)==null ? "–" : num(v).toLocaleString("de-DE",{maximumFractionDigits:1})+unit;
   const trendLabel = v => num(v)==null ? "Noch kein Krafttrend" :
     (num(v)>0?"+":"")+num(v).toLocaleString("de-DE",{minimumFractionDigits:1,maximumFractionDigits:1})+" %";
+  const TREND_REASON_LABELS = {
+    insufficient_days: "kein Trend — noch zu wenige Trainingstage (min. 6)",
+    insufficient_span: "kein Trend — Spanne noch < 28 Tage",
+    no_data: "kein Trend — keine Daten"
+  };
+  const confidenceChip = c => num(c)==null ? "" :
+    `<span class="conf ${num(c)>=0.6?"high":num(c)>=0.35?"mid":"low"}" title="Sicherheit des Trends">${num(c)>=0.6?"sicher":num(c)>=0.35?"mittel":"unsicher"} · ${Math.round(num(c)*100)} %</span>`;
+  const trendDetail = pr => num(pr?.trend_pct)==null
+    ? `<span class="muted">${esc(TREND_REASON_LABELS[pr?.trend_reason] || "kein Trend")}</span>`
+    : `<strong>${trendLabel(pr.trend_pct)}</strong> ${confidenceChip(pr.trend_confidence)}`;
+  const ratioText = pr => num(pr?.ratio)==null ? "–" :
+    `${num(pr.ratio).toLocaleString("de-DE",{maximumFractionDigits:2})}× KG${pr.ratio_basis==="secondary_fallback"?' <span class="muted">(sekundär)</span>':""}`;
+  const e1rmText = pr => num(pr?.e1rm_current)==null ? "–" : fmt(pr.e1rm_current, " kg");
   const ago = v => num(v)==null ? "Keine Zeitangabe" : +v<=0 ? "Heute" : +v===1 ? "Gestern" : "Vor "+fmt(v)+" Tagen";
   const dateLabel = value => String(value||"").slice(0,10).replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3.$2.$1");
   const relative = mode => mode==="recency" || mode==="strength";
@@ -227,14 +240,22 @@
         <div><b>${fmt(p?.sets)}</b>Sätze</div>
         <div><b>${fmt(p?.weighted_volume," kg")}</b>Gew. Volumen</div>
       </div>
+      <div class="stats kraft" aria-live="polite">
+        <div><b>${ratioText(pr)}</b>Ratio</div>
+        <div><b>${e1rmText(pr)}</b>e1RM</div>
+        <div class="trendcell"><b class="trendbig">${num(pr?.trend_pct)==null ? "–" : trendLabel(pr.trend_pct)}</b>${confidenceChip(pr.trend_confidence)}</div>
+      </div>
       <details><summary>Übungen &amp; Krafttrend ${arrow}</summary>
         ${exercises.map(t=>`<div class="line"><strong>${esc(t.name)}</strong>
           <span>${fmt(t.sets)} ${+t.sets===1?"Satz":"Sätze"} · ${fmt(t.weighted_volume," kg")}</span></div>`).join("")||
           '<p>Keine Übungsdetails für diesen Zeitraum.</p>'}
         ${date?`<div class="line">Zuletzt trainiert <strong>${esc(date)}</strong></div>`:""}
         ${role?`<div class="line">Beteiligung <strong>${role}</strong></div>`:""}
-        <div class="line">Krafttrend der Historie <strong>${trendLabel(pr?.trend_pct)}</strong></div>
+        <div class="line">Krafttrend der Historie ${trendDetail(pr)}</div>
+        <div class="line">Ratio (e1RM ÷ Körpergewicht) <strong>${ratioText(pr)}</strong></div>
+        <div class="line">e1RM aktuell <strong>${e1rmText(pr)}</strong></div>
         <p>Das Volumen ist nach Muskelbeteiligung gewichtet.</p>
+        ${groupList(model)}
       </details>
     </div>`;
   }
@@ -265,6 +286,25 @@
       ${missing?'<div><i class="empty"></i>k. A.</div>':""}
     </div>${mode==="volume"?'<p class="note">Gewichtetes Volumen in kg</p>':""}
     ${missing?'<p class="note">Schraffierte Flächen haben keine Daten.</p>':""}`;
+  }
+  function groupList(model) {
+    const {items} = model;
+    const rows = [...items.entries()]
+      .filter(([,v]) => num(v.progress?.ratio)!=null || num(v.progress?.trend_pct)!=null)
+      .sort((a,b) => (num(b[1].progress?.ratio) ?? -1) - (num(a[1].progress?.ratio) ?? -1))
+      .map(([id,v]) => {
+        const pr = v.progress;
+        const t = num(pr?.trend_pct);
+        return `<button type="button" class="grow${id===model.selected?" selected":""}" data-group="${esc(id)}">
+          <span class="gname">${esc(v.name)}</span>
+          <span class="gratio">${ratioText(pr)}</span>
+          <span class="ge1rm">${e1rmText(pr)}</span>
+          <span class="gtrend ${t==null?"muted":t>0?"up":t<0?"down":"flat"}">${t==null?"–":(t>0?"▲ ":t<0?"▼ ":"● ")+trendLabel(t)}</span>
+        </button>`;
+      }).join("");
+    if (!rows) return "";
+    return `<div class="grouplist"><h3>Alle Muskelgruppen</h3>
+      <p class="note">Ratio = e1RM ÷ Körpergewicht · Klick wählt die Gruppe auf dem Körperbild</p>${rows}</div>`;
   }
   function view(model) {
     const {key,mode,items,extra} = model;
@@ -457,6 +497,21 @@
     .line{padding:5px 0;flex-wrap:wrap;overflow-wrap:anywhere;width:100%}
     strong{color:var(--fg)}
     .other{margin-top:16px}
+    .kraft{border-top:1px solid var(--line);padding-top:10px;margin-top:0}
+    .trendcell b.trendbig{font-size:23px}
+    .conf{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:8px;margin-left:6px}
+    .conf.high{background:#d9f3e3;color:#076e51}.conf.mid{background:#fdf3d7;color:#7a5c00}.conf.low{background:#fde3e0;color:#8a2d22}
+    .dark .conf.high{background:#21443c;color:#80e1b4}.dark .conf.mid{background:#4a3d14;color:#f2d27a}.dark .conf.low{background:#4d241d;color:#f2a596}
+    .grouplist{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+    .grouplist h3{margin:0 0 4px;font-size:16px}
+    .grow{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border-radius:10px;text-align:left}
+    .grow:hover{background:var(--soft)}
+    .grow.selected{background:var(--mint);outline:1px solid var(--line)}
+    .grow .gname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .grow .gratio,.grow .ge1rm{color:var(--muted);font-size:13px;white-space:nowrap}
+    .grow .gtrend{font-weight:650;white-space:nowrap}
+    .grow .gtrend.up{color:#1a8f5f}.grow .gtrend.down{color:#c0392b}.grow .gtrend.flat{color:var(--muted)}
+    .dark .grow .gtrend.up{color:#80e1b4}.dark .grow .gtrend.down{color:#f2a596}
     @container(max-width:540px){
       ha-card{padding:15px}
       .tools{flex-wrap:wrap;gap:7px;margin:13px 0}
