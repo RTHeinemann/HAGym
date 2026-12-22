@@ -117,6 +117,11 @@ class HAFitnessStore:
         source: str | None = None,
         added_weight: float | None = None,
         rpe: float | None = None,
+        rest_seconds: float | None = None,
+        tempo: str | None = None,
+        rir: float | None = None,
+        set_type: str | None = None,
+        quality_note: str | None = None,
     ) -> int:
         """Persist a set row and return its id."""
         return await self._hass.async_add_executor_job(
@@ -146,6 +151,11 @@ class HAFitnessStore:
             source,
             added_weight,
             rpe,
+            rest_seconds,
+            tempo,
+            rir,
+            set_type,
+            quality_note,
         )
 
     async def async_get_last_set(self) -> dict[str, Any] | None:
@@ -246,6 +256,11 @@ class HAFitnessStore:
         reps: int | None = None,
         notes: str | None = None,
         created_at: datetime | None = None,
+        rest_seconds: float | None = None,
+        tempo: str | None = None,
+        rir: float | None = None,
+        set_type: str | None = None,
+        quality_note: str | None = None,
     ) -> dict[str, Any]:
         """Update one set and return the updated row."""
         return await self._hass.async_add_executor_job(
@@ -257,6 +272,11 @@ class HAFitnessStore:
             reps,
             notes,
             created_at,
+            rest_seconds,
+            tempo,
+            rir,
+            set_type,
+            quality_note,
         )
 
     async def async_delete_set(self, set_id: int) -> None:
@@ -1123,6 +1143,11 @@ class HAFitnessStore:
         source: str | None = None,
         added_weight: float | None = None,
         rpe: float | None = None,
+        rest_seconds: float | None = None,
+        tempo: str | None = None,
+        rir: float | None = None,
+        set_type: str | None = None,
+        quality_note: str | None = None,
     ) -> int:
         resolved_metric_type = _normalize_metric_type(metric_type)
         with self._connect() as conn:
@@ -1135,9 +1160,10 @@ class HAFitnessStore:
                     user_id, workout_id, exercise, exercise_id, equipment_id, metric_type,
                     weight, reps, volume, notes, created_at, updated_at,
                     duration_seconds, distance_m, calories, steps, avg_heart_rate, max_heart_rate,
-                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe
+                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe,
+                    rest_seconds, tempo, rir, set_type, quality_note
                 )
-                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user_id,
@@ -1166,6 +1192,11 @@ class HAFitnessStore:
                     source,
                     added_weight,
                     rpe,
+                    rest_seconds,
+                    tempo,
+                    rir,
+                    set_type,
+                    quality_note,
                 ),
             )
             conn.commit()
@@ -1569,6 +1600,11 @@ class HAFitnessStore:
                     sl.source,
                     sl.added_weight,
                     sl.rpe,
+                    sl.rest_seconds,
+                    sl.tempo,
+                    sl.rir,
+                    sl.set_type,
+                    sl.quality_note,
                     sl.notes,
                     sl.created_at,
                     sl.updated_at
@@ -1662,6 +1698,11 @@ class HAFitnessStore:
         reps: int | None,
         notes: str | None,
         created_at: datetime | None,
+        rest_seconds: float | None = None,
+        tempo: str | None = None,
+        rir: float | None = None,
+        set_type: str | None = None,
+        quality_note: str | None = None,
     ) -> dict[str, Any]:
         set_id = int(set_id)
         with self._connect() as conn:
@@ -1671,7 +1712,8 @@ class HAFitnessStore:
                     id, workout_id, equipment_id, exercise_id, exercise, metric_type,
                     weight, reps, volume, notes, created_at, updated_at,
                     duration_seconds, distance_m, calories, steps, avg_heart_rate, max_heart_rate,
-                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe
+                    avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe,
+                    rest_seconds, tempo, rir, set_type, quality_note
                 FROM set_logs
                 WHERE id = ?
                 LIMIT 1
@@ -1711,15 +1753,31 @@ class HAFitnessStore:
 
             resolved_weight = float(weight) if weight is not None else float(row["weight"])
             resolved_reps = int(reps) if reps is not None else int(row["reps"])
+            resolved_set_type = set_type if set_type is not None else row["set_type"]
             if weight is not None:
                 updates.append("weight = ?")
                 params.append(resolved_weight)
             if reps is not None:
                 updates.append("reps = ?")
                 params.append(resolved_reps)
-            if (weight is not None or reps is not None) and resolved_metric_type == METRIC_TYPE_STRENGTH:
+            if (weight is not None or reps is not None or set_type is not None) and resolved_metric_type == METRIC_TYPE_STRENGTH:
                 updates.append("volume = ?")
-                params.append(float(resolved_weight * resolved_reps))
+                params.append(0.0 if resolved_set_type == "warmup" else float(resolved_weight * resolved_reps))
+            if rest_seconds is not None:
+                updates.append("rest_seconds = ?")
+                params.append(float(rest_seconds))
+            if tempo is not None:
+                updates.append("tempo = ?")
+                params.append(tempo)
+            if rir is not None:
+                updates.append("rir = ?")
+                params.append(float(rir))
+            if set_type is not None:
+                updates.append("set_type = ?")
+                params.append(set_type)
+            if quality_note is not None:
+                updates.append("quality_note = ?")
+                params.append(quality_note)
 
             if notes is not None:
                 updates.append("notes = ?")
@@ -1772,6 +1830,11 @@ class HAFitnessStore:
                     sl.source,
                     sl.added_weight,
                     sl.rpe,
+                    sl.rest_seconds,
+                    sl.tempo,
+                    sl.rir,
+                    sl.set_type,
+                    sl.quality_note,
                     sl.notes,
                     sl.created_at,
                     sl.updated_at
@@ -1857,7 +1920,8 @@ class HAFitnessStore:
                 id, user_id, workout_id, exercise, exercise_id, equipment_id, metric_type,
                 weight, reps, volume, notes, created_at, updated_at,
                 duration_seconds, distance_m, calories, steps, avg_heart_rate, max_heart_rate,
-                avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe
+                avg_power_watts, max_power_watts, avg_speed_mps, load_score, intensity, source, added_weight, rpe,
+                rest_seconds, tempo, rir, set_type, quality_note
             FROM set_logs
         """
         params: tuple[Any, ...] = ()

@@ -15,7 +15,7 @@ from .const import (
     LEGACY_USER_NAME,
 )
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 
 def apply_migrations(conn: sqlite3.Connection) -> None:
@@ -92,6 +92,9 @@ def apply_migrations(conn: sqlite3.Connection) -> None:
 
     if current_version < 18:
         _apply_v18(conn)
+
+    if current_version < 19:
+        _apply_v19(conn)
 
 
 def _apply_v1(conn: sqlite3.Connection) -> None:
@@ -938,4 +941,32 @@ def _apply_v13(conn: sqlite3.Connection) -> None:
     conn.execute(
         "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
         (13, now),
+    )
+
+
+def _apply_v19(conn: sqlite3.Connection) -> None:
+    """Add per-set quality fields to set_logs (H2, 22.12.2026).
+
+    Optional columns, all nullable so existing rows stay untouched:
+    rest_seconds (pause to previous set), tempo ("3-1-2-0"-style string),
+    rir (reps in reserve, 0-6 in 0.5 steps), set_type
+    (warmup/working/top/drop/failure, default working at write time),
+    quality_note (free text). Warmup sets store volume=0 (see coordinator).
+    """
+    _table_exists_sql = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='set_logs'"
+    if conn.execute(_table_exists_sql).fetchone() is not None:
+        for column, coltype in (
+            ("rest_seconds", "REAL"),
+            ("tempo", "TEXT"),
+            ("rir", "REAL"),
+            ("set_type", "TEXT"),
+            ("quality_note", "TEXT"),
+        ):
+            if not _column_exists(conn, "set_logs", column):
+                conn.execute(f"ALTER TABLE set_logs ADD COLUMN {column} {coltype}")
+
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
+        (19, now),
     )

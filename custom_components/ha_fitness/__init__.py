@@ -47,6 +47,11 @@ from .const import (
     ATTR_ROLE,
     ATTR_REPS,
     ATTR_RPE,
+    ATTR_REST_SECONDS,
+    ATTR_TEMPO,
+    ATTR_RIR,
+    ATTR_SET_TYPE,
+    ATTR_QUALITY_NOTE,
     ATTR_SORT_ORDER,
     ATTR_SOURCE,
     ATTR_SEX,
@@ -605,6 +610,17 @@ def _register_services(hass: HomeAssistant) -> None:
         weight: float | None = float(weight_raw) if weight_raw is not None else None
         reps: int = call.data[ATTR_REPS]
         rpe: float | None = call.data.get(ATTR_RPE)
+        rest_seconds: float | None = (
+            float(call.data[ATTR_REST_SECONDS])
+            if call.data.get(ATTR_REST_SECONDS) is not None
+            else None
+        )
+        tempo: str | None = _optional_str(call.data.get(ATTR_TEMPO))
+        rir: float | None = (
+            float(call.data[ATTR_RIR]) if call.data.get(ATTR_RIR) is not None else None
+        )
+        set_type: str | None = _optional_str(call.data.get(ATTR_SET_TYPE))
+        quality_note: str | None = _optional_str(call.data.get(ATTR_QUALITY_NOTE))
         notes: str | None = call.data.get(ATTR_NOTES)
         equipment: str | None = _optional_str(call.data.get(ATTR_EQUIPMENT))
         # Explicit lane override (owner/chat-logging flow): service-data user_id wins
@@ -634,6 +650,11 @@ def _register_services(hass: HomeAssistant) -> None:
                     notes=notes,
                     context_user_id=context_user_id,
                     equipment=equipment,
+                    rest_seconds=rest_seconds,
+                    tempo=tempo,
+                    rir=rir,
+                    set_type=set_type,
+                    quality_note=quality_note,
                 )
             except ValueError as err:
                 # Audit 21.12.: Guard-Fehler (Cardio in save_set, fehlendes
@@ -1166,6 +1187,19 @@ def _register_services(hass: HomeAssistant) -> None:
             if call.data.get(ATTR_CREATED_AT)
             else None
         )
+        rest_seconds = (
+            float(call.data[ATTR_REST_SECONDS])
+            if call.data.get(ATTR_REST_SECONDS) is not None
+            else None
+        )
+        tempo = _optional_str(call.data.get(ATTR_TEMPO)) if ATTR_TEMPO in call.data else None
+        rir = float(call.data[ATTR_RIR]) if call.data.get(ATTR_RIR) is not None else None
+        set_type = _optional_str(call.data.get(ATTR_SET_TYPE)) if ATTR_SET_TYPE in call.data else None
+        quality_note = (
+            _optional_str(call.data.get(ATTR_QUALITY_NOTE))
+            if ATTR_QUALITY_NOTE in call.data
+            else None
+        )
         if (
             equipment_id is None
             and exercise_id is None
@@ -1173,6 +1207,11 @@ def _register_services(hass: HomeAssistant) -> None:
             and reps is None
             and notes is None
             and created_at is None
+            and rest_seconds is None
+            and tempo is None
+            and rir is None
+            and set_type is None
+            and quality_note is None
         ):
             raise HomeAssistantError("No update fields provided for update_set.")
         for coordinator in _all_coordinators():
@@ -1185,6 +1224,11 @@ def _register_services(hass: HomeAssistant) -> None:
                     reps=reps,
                     notes=notes,
                     created_at=created_at,
+                    rest_seconds=rest_seconds,
+                    tempo=tempo,
+                    rir=rir,
+                    set_type=set_type,
+                    quality_note=quality_note,
                 )
             except ValueError as err:
                 raise HomeAssistantError(str(err)) from err
@@ -1242,6 +1286,11 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Optional(ATTR_WEIGHT): vol.Coerce(float),
                 vol.Required(ATTR_REPS): vol.Coerce(int),
                 vol.Optional(ATTR_RPE): vol.Coerce(float),
+                vol.Optional(ATTR_REST_SECONDS): vol.Coerce(float),
+                vol.Optional(ATTR_TEMPO): cv.string,
+                vol.Optional(ATTR_RIR): vol.Coerce(float),
+                vol.Optional(ATTR_SET_TYPE): cv.string,
+                vol.Optional(ATTR_QUALITY_NOTE): cv.string,
                 vol.Optional(ATTR_USER_ID): cv.string,
                 vol.Optional(ATTR_NOTES): cv.string,
                 vol.Optional(ATTR_EQUIPMENT): cv.string,
@@ -1511,6 +1560,11 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Optional(ATTR_REPS): vol.Coerce(int),
                 vol.Optional(ATTR_NOTES): cv.string,
                 vol.Optional(ATTR_CREATED_AT): cv.string,
+                vol.Optional(ATTR_REST_SECONDS): vol.Coerce(float),
+                vol.Optional(ATTR_TEMPO): cv.string,
+                vol.Optional(ATTR_RIR): vol.Coerce(float),
+                vol.Optional(ATTR_SET_TYPE): cv.string,
+                vol.Optional(ATTR_QUALITY_NOTE): cv.string,
             }
         ),
     )

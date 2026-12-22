@@ -112,7 +112,7 @@ class TestMigrationV18:
         version = conn.execute(
             "SELECT MAX(version) AS v FROM schema_migrations"
         ).fetchone()["v"]
-        assert version == 18
+        assert version == 19
         tables = {
             row["name"]
             for row in conn.execute(
@@ -138,7 +138,7 @@ class TestMigrationV18:
         conn.close()
 
     def test_schema_version_constant(self):
-        assert _mig_mod.SCHEMA_VERSION == 18
+        assert _mig_mod.SCHEMA_VERSION == 19
 
 
 class TestStorageProfiles:

@@ -65,6 +65,55 @@ save_set:
           max: 10
           step: 0.5
           mode: box
+    rest_seconds:
+      name: Rest (seconds)
+      description: "Optional pause in seconds before this set (H2 set-quality field)."
+      required: false
+      example: 120
+      selector:
+        number:
+          min: 0
+          max: 3600
+          step: 5
+          mode: box
+    tempo:
+      name: Tempo
+      description: "Optional tempo string, e.g. '3-1-2-0' (eccentric-pause-concentric-bounce)."
+      required: false
+      example: "3-1-2-0"
+      selector:
+        text:
+    rir:
+      name: RIR
+      description: "Optional reps in reserve (0-6, 0.5 steps). 0 = failure, 1 = one rep left. Distinct from RPE: RIR counts remaining reps."
+      required: false
+      example: 2
+      selector:
+        number:
+          min: 0
+          max: 6
+          step: 0.5
+          mode: box
+    set_type:
+      name: Set type
+      description: "Optional set classification: warmup (excluded from volume), working (default), top, drop, failure."
+      required: false
+      example: "working"
+      selector:
+        select:
+          options:
+            - "warmup"
+            - "working"
+            - "top"
+            - "drop"
+            - "failure"
+    quality_note:
+      name: Quality note
+      description: "Optional free-text quality note (technique, bar path, pain, ...)."
+      required: false
+      example: "Knie driften nach innen"
+      selector:
+        text:
     notes:
       name: Notes
       description: Optional notes about the set.
@@ -907,6 +956,55 @@ update_set:
     created_at:
       name: Created At
       required: false
+      selector:
+        text:
+    rest_seconds:
+      name: Rest (seconds)
+      description: "Optional pause in seconds before this set (H2 set-quality field)."
+      required: false
+      example: 120
+      selector:
+        number:
+          min: 0
+          max: 3600
+          step: 5
+          mode: box
+    tempo:
+      name: Tempo
+      description: "Optional tempo string, e.g. '3-1-2-0' (eccentric-pause-concentric-bounce)."
+      required: false
+      example: "3-1-2-0"
+      selector:
+        text:
+    rir:
+      name: RIR
+      description: "Optional reps in reserve (0-6, 0.5 steps). 0 = failure, 1 = one rep left."
+      required: false
+      example: 2
+      selector:
+        number:
+          min: 0
+          max: 6
+          step: 0.5
+          mode: box
+    set_type:
+      name: Set type
+      description: "Optional set classification: warmup (excluded from volume), working, top, drop, failure."
+      required: false
+      example: "working"
+      selector:
+        select:
+          options:
+            - "warmup"
+            - "working"
+            - "top"
+            - "drop"
+            - "failure"
+    quality_note:
+      name: Quality note
+      description: "Optional free-text quality note (technique, bar path, pain, ...)."
+      required: false
+      example: "Knie driften nach innen"
       selector:
         text:
 

@@ -32,7 +32,13 @@ from .const import (
     SUPPORTED_METRIC_TYPES,
 )
 from .storage import HAFitnessStore
-from .strength import data_quality_level, normalize_rpe
+from .strength import (
+    DEFAULT_SET_TYPE,
+    data_quality_level,
+    normalize_rpe,
+    normalize_rir,
+    normalize_set_type,
+)
 from .coaching import CoachingConfig, generate_coaching_suggestions
 from .projection import ProjectionConfig, build_user_projections
 from .standards import CLASSIFIABLE_PATTERNS, normalize_sex
@@ -2507,6 +2513,11 @@ class HAFitnessCoordinator:
         reps: int | None = None,
         notes: str | None = None,
         created_at: datetime | None = None,
+        rest_seconds: float | None = None,
+        tempo: str | None = None,
+        rir: float | None = None,
+        set_type: str | None = None,
+        quality_note: str | None = None,
     ) -> dict[str, Any]:
         if weight is not None and weight < 0:
             raise HomeAssistantError("weight must be >= 0.")
@@ -2530,6 +2541,11 @@ class HAFitnessCoordinator:
             reps=reps,
             notes=notes,
             created_at=created_at,
+            rest_seconds=rest_seconds,
+            tempo=tempo,
+            rir=normalize_rir(rir),
+            set_type=normalize_set_type(set_type),
+            quality_note=quality_note,
         )
         await self.async_refresh_workout_history(notify=False)
         await self.async_refresh_statistics(notify=False)
@@ -4468,9 +4484,22 @@ class HAFitnessCoordinator:
         context_user_id: str | None = None,
         equipment: str | None = None,
         rpe: float | None = None,
+        rest_seconds: float | None = None,
+        tempo: str | None = None,
+        rir: float | None = None,
+        set_type: str | None = None,
+        quality_note: str | None = None,
     ) -> None:
         """Save a set with explicitly provided data (used by service call)."""
         rpe = normalize_rpe(rpe)
+        rir = normalize_rir(rir)
+        set_type = normalize_set_type(set_type) or DEFAULT_SET_TYPE
+        tempo = tempo.strip() if isinstance(tempo, str) and tempo.strip() else None
+        quality_note = (
+            quality_note.strip()
+            if isinstance(quality_note, str) and quality_note.strip()
+            else None
+        )
         user_id = await self.resolve_user_id(context_user_id)
         equipment_override = self.equipment_id_from_input(equipment)
         if equipment and equipment_override is None:
@@ -4537,6 +4566,11 @@ class HAFitnessCoordinator:
                 reps=reps,
                 notes=notes,
                 rpe=rpe,
+                rest_seconds=rest_seconds,
+                tempo=tempo,
+                rir=rir,
+                set_type=set_type,
+                quality_note=quality_note,
             )
             self._current_set_number += 1
             self._notify_listeners()
@@ -4583,6 +4617,11 @@ class HAFitnessCoordinator:
                         reps=reps,
                         notes=notes,
                         rpe=rpe,
+                        rest_seconds=rest_seconds,
+                        tempo=tempo,
+                        rir=rir,
+                        set_type=set_type,
+                        quality_note=quality_note,
                         refresh_stats=False,
                     )
                 else:
@@ -4598,6 +4637,11 @@ class HAFitnessCoordinator:
                         reps=reps,
                         notes=notes,
                         rpe=rpe,
+                        rest_seconds=rest_seconds,
+                        tempo=tempo,
+                        rir=rir,
+                        set_type=set_type,
+                        quality_note=quality_note,
                         refresh_stats=False,
                     )
                     await self._store.async_finish_workout(workout_id, now)
@@ -4860,6 +4904,11 @@ class HAFitnessCoordinator:
         refresh_stats: bool = True,
         selected_equipment_id: str | None = None,
         rpe: float | None = None,
+        rest_seconds: float | None = None,
+        tempo: str | None = None,
+        rir: float | None = None,
+        set_type: str = DEFAULT_SET_TYPE,
+        quality_note: str | None = None,
     ) -> None:
         if not exercise_id or exercise_id == IDLE_EXERCISE_ID:
             raise HomeAssistantError(
@@ -4874,7 +4923,8 @@ class HAFitnessCoordinator:
                 "Selected exercise is not strength-based. Use save_activity for non-strength activities."
             )
         double_count = self.exercise_double_count(exercise_id)
-        volume = weight * reps * (2 if double_count else 1)
+        # H2: warmup sets do not count toward training volume.
+        volume = 0.0 if set_type == "warmup" else weight * reps * (2 if double_count else 1)
         created_at = _now_utc()
         resolved_equipment_id = (
             selected_equipment_id
@@ -4903,6 +4953,11 @@ class HAFitnessCoordinator:
                 created_at=created_at,
                 metric_type=metric_type,
                 rpe=rpe,
+                rest_seconds=rest_seconds,
+                tempo=tempo,
+                rir=rir,
+                set_type=set_type,
+                quality_note=quality_note,
             )
         except sqlite3.Error as err:
             _LOGGER.exception("HAGym: failed to write set to SQLite")

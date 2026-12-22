@@ -178,6 +178,45 @@ def formula_spread(
     }
 
 
+# --------------------------------------------------------------------------- #
+# Set-quality fields (H2, 22.12.2026)
+# --------------------------------------------------------------------------- #
+
+SET_TYPES: tuple[str, ...] = ("warmup", "working", "top", "drop", "failure")
+DEFAULT_SET_TYPE = "working"
+
+
+def normalize_rir(value: object) -> Optional[float]:
+    """Validate/normalize RIR (reps in reserve) to the 0-6 scale in 0.5 steps.
+
+    Lenient like normalize_rpe: None for None/non-numeric/non-positive input,
+    otherwise clamped to [0, 6] and snapped to the nearest 0.5. Never raises.
+    """
+    if value is None:
+        return None
+    try:
+        v = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(v) or v < 0:
+        return None
+    if v > 6.0:
+        v = 6.0
+    return round(v * 2) / 2.0
+
+
+def normalize_set_type(value: object) -> Optional[str]:
+    """Normalize a set_type string (case-insensitive) to a canonical value.
+
+    Returns one of SET_TYPES, or None for missing/unknown input. Callers
+    default None to DEFAULT_SET_TYPE at write time.
+    """
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip().lower()
+    return cleaned if cleaned in SET_TYPES else None
+
+
 def estimate_1rm(
     weight: Optional[float],
     reps: Optional[int],
