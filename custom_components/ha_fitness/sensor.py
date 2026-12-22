@@ -2530,6 +2530,20 @@ class HAFitnessUserStrengthLevelSensor(_HAFitnessSensorBase):
                 .get(self._pattern, {})
                 .get("funfacts", [])
             ),
+            # Strukturierte Historie für die Big-3-Card (Fact-Dots):
+            # Erfüllungs-Logik ohne fragile String-Parsing der Funfact-Texte.
+            "history_stats": (
+                lambda stats: {
+                    "since_start_pct": stats.get("since_start_pct"),
+                    "first_e1rm": stats.get("first_e1rm"),
+                    "has_pb": stats.get("pb") is not None,
+                    "first_day": stats.get("first_day"),
+                }
+            )(
+                self._coordinator.get_user_history_funfacts(self._user_id)
+                .get("by_exercise", {})
+                .get(self._pattern, {})
+            ),
         }
 
 
