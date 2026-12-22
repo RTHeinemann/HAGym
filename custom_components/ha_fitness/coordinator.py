@@ -45,6 +45,7 @@ from .standards import CLASSIFIABLE_PATTERNS, normalize_sex
 from .auto_goals import build_user_strength_levels
 from .history_funfacts import build_history_funfacts
 from .muscle_progress import build_user_muscle_progress
+from .load import build_user_load_status
 
 _LOGGER = logging.getLogger(__name__)
 _ANALYTICS_TOP_LIMIT = 20
@@ -1078,6 +1079,18 @@ class HAFitnessCoordinator:
         stats = self._user_statistics.get(user_id) or {}
         progress = stats.get("muscle_progress")
         return dict(progress) if progress else {}
+
+    def get_user_load_status(self, user_id: str) -> dict[str, Any]:
+        """Return the H3 load-management bundle for one user lane.
+
+        Shape: ACWR (acute/chronic daily-average volume load) + weekly
+        primary sets per muscle group vs. Schoenfeld landmarks + deload
+        flag. Empty dict when no stats are cached yet — sensors show
+        unknown instead of guessing.
+        """
+        stats = self._user_statistics.get(user_id) or {}
+        bundle = stats.get("load_status")
+        return dict(bundle) if isinstance(bundle, dict) else {}
 
     async def async_save_strength_goal(
         self,
@@ -3908,6 +3921,28 @@ class HAFitnessCoordinator:
                 group_names=group_names,
                 now=now_utc,
             )
+            # --- H3: Belastungssteuerung (ACWR + Volumen-Landmarks) --------
+            trend_values = [
+                bundle.get("trend_pct")
+                for bundle in muscle_progress.values()
+                if isinstance(bundle, dict) and bundle.get("trend_pct") is not None
+            ]
+            trend_median = None
+            if trend_values:
+                _sorted_trends = sorted(trend_values)
+                _mid = len(_sorted_trends) // 2
+                trend_median = (
+                    _sorted_trends[_mid]
+                    if len(_sorted_trends) % 2 == 1
+                    else (_sorted_trends[_mid - 1] + _sorted_trends[_mid]) / 2.0
+                )
+            load_status = build_user_load_status(
+                user_sets=all_sets,
+                muscle_map=muscle_map,
+                now=now_utc,
+                groups_with_history=set(muscle_progress),
+                trend_pct_median=trend_median,
+            )
             coaching_suggestions = generate_coaching_suggestions(
                 level=dq["level"],
                 pattern=dq,
@@ -3918,6 +3953,7 @@ class HAFitnessCoordinator:
                 now=now_utc,
                 config=_COACHING_CONFIG,
                 projections=projections,
+                load_status=load_status,
             )
             new_stats[uid] = {
                 "total_volume": float(total_volume),
@@ -3934,6 +3970,7 @@ class HAFitnessCoordinator:
                 "strength_levels": strength_levels,
                 "history_funfacts": history_funfacts,
                 "muscle_progress": muscle_progress,
+                "load_status": load_status,
             }
         self._user_statistics = new_stats
 

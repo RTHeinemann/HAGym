@@ -135,6 +135,7 @@ async def async_setup_entry(
         entities.extend(_build_per_user_strength_goal_entities(coordinator, entry, user))
         entities.extend(_build_per_user_strength_level_entities(coordinator, entry, user))
         entities.extend(_build_per_user_muscle_progress_entities(coordinator, entry, user))
+        entities.extend(_build_per_user_load_entities(coordinator, entry, user))
         for exercise_id in coordinator.enabled_exercise_ids:
             entities.extend(_build_per_user_exercise_entities(coordinator, entry, user, exercise_id))
         for equipment_id in coordinator.enabled_equipment_ids:
@@ -2589,6 +2590,77 @@ def _build_per_user_muscle_progress_entities(
 ) -> list[SensorEntity]:
     """Build the single muscle-progress overview sensor for one user (Phase 3c)."""
     return [HAFitnessUserMuscleProgressSensor(coordinator, entry, user)]
+
+
+class HAFitnessLoadSensor(_HAFitnessSensorBase):
+    """H3: Belastungssteuerung (ACWR) fuer einen User-Lane.
+
+    State = Acute:Chronic-Workload-Ratio (7-Tage- vs. 28-Tage-
+    Tagesdurchschnitt der Volumenlast). Ohne ausreichende Datenlage
+    (weniger als 4 Trainingstage im 28-Tage-Fenster) zeigt der Sensor
+    ehrlich ``unknown`` statt einer geratenen Zahl. Attribute tragen
+    Zone, Volumenlast, Wochen-Sätze pro Muskelgruppe gegen die
+    Schoenfeld-Landmarks (10-20 primäre Sätze/Woche) und das
+    Deload-Flag.
+    """
+
+    def __init__(
+        self,
+        coordinator: HAFitnessCoordinator,
+        entry: ConfigEntry,
+        user: dict[str, Any],
+    ) -> None:
+        super().__init__(coordinator, entry)
+        self._coordinator = coordinator
+        self._entry = entry
+        self._user_id = user["id"]
+        self._attr_unique_id = f"{entry.entry_id}_user_{self._user_id}_load_status"
+        self._attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def name(self) -> str:
+        """Belastungssteuerung + owning user (per-user entities)."""
+        user_name = self._coordinator.user_display_name(self._user_id)
+        return f"Belastungssteuerung · {user_name}"
+
+    @property
+    def native_value(self) -> float | None:
+        """ACWR, oder None (unknown) bei unzureichender Datenlage."""
+        bundle = self._coordinator.get_user_load_status(self._user_id)
+        if bundle.get("status") != "ok":
+            return None
+        value = bundle.get("acwr")
+        return float(value) if value is not None else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Vollständiges Bundle + Kontext für Cards/Automationen."""
+        bundle = self._coordinator.get_user_load_status(self._user_id)
+        return {
+            "user_id": self._user_id,
+            "user_name": self._coordinator.user_display_name(self._user_id),
+            "is_load_status": True,
+            "status": bundle.get("status", "insufficient_data"),
+            "zone": bundle.get("zone"),
+            "acute_avg": bundle.get("acute_avg"),
+            "chronic_avg": bundle.get("chronic_avg"),
+            "acute_total": bundle.get("acute_total"),
+            "chronic_total": bundle.get("chronic_total"),
+            "days_with_data": bundle.get("days_with_data"),
+            "weekly_primary_sets": bundle.get("weekly_primary_sets", {}),
+            "landmark_status": bundle.get("landmark_status", {}),
+            "landmark_low_groups": bundle.get("landmark_low_groups", []),
+            "deload_suggested": bundle.get("deload_suggested", False),
+            "acute_days": bundle.get("acute_days", 7),
+            "chronic_days": bundle.get("chronic_days", 28),
+        }
+
+
+def _build_per_user_load_entities(
+    coordinator: HAFitnessCoordinator, entry: ConfigEntry, user: dict[str, Any]
+) -> list[SensorEntity]:
+    """Build the single load-management (ACWR) sensor for one user (H3)."""
+    return [HAFitnessLoadSensor(coordinator, entry, user)]
 
 
 def _build_per_user_strength_level_entities(

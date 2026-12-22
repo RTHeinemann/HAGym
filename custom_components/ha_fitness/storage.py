@@ -1938,7 +1938,7 @@ class HAFitnessStore:
     def _get_user_sets_since(self, user_id: str, since_iso: str) -> list[dict[str, Any]]:
         """Set rows for one user lane with created_at >= since_iso (see async wrapper)."""
         sql = """
-            SELECT exercise_id, weight, reps, rpe, metric_type, created_at
+            SELECT exercise_id, weight, reps, rpe, rir, set_type, metric_type, created_at
             FROM set_logs
             WHERE user_id = ? AND created_at >= ?
             ORDER BY created_at ASC, id ASC
@@ -1950,7 +1950,7 @@ class HAFitnessStore:
     def _get_user_sets(self, user_id: str) -> list[dict[str, Any]]:
         """ALL set rows of one user lane (full history, Phase 3a.1)."""
         sql = """
-            SELECT exercise_id, weight, reps, rpe, metric_type, created_at
+            SELECT exercise_id, weight, reps, rpe, rir, set_type, metric_type, created_at
             FROM set_logs
             WHERE user_id = ?
             ORDER BY created_at ASC, id ASC

@@ -49,6 +49,8 @@ CAT_GOAL = "goal"
 CAT_DATA = "data"
 CAT_STRENGTH_PROFILE = "strength_profile"
 CAT_PROJECTION = "projection"
+CAT_LOAD = "load"
+CAT_RECOVERY = "recovery"
 
 
 @dataclass(frozen=True)
@@ -138,6 +140,7 @@ def generate_coaching_suggestions(
     now: Optional[datetime] = None,
     config: Optional[CoachingConfig] = None,
     projections: Optional[dict[str, Any]] = None,
+    load_status: Optional[dict[str, Any]] = None,
 ) -> list[dict[str, Any]]:
     """Generate coaching suggestions for one user lane.
 
@@ -492,6 +495,58 @@ def generate_coaching_suggestions(
                         "weeks": data_basis.get("weeks"),
                         "deficits": data_basis.get("deficits"),
                     },
+                )
+            )
+
+    # --- H3: Belastungssteuerung (ACWR / Landmarks / Deload) ----------------------
+    if isinstance(load_status, dict) and load_status.get("status") == "ok":
+        zone = load_status.get("zone")
+        acwr_value = load_status.get("acwr")
+        if zone == "spike":
+            suggestions.append(
+                _suggestion(
+                    "load_spike",
+                    "warning",
+                    CAT_LOAD,
+                    f"Belastungssprung: ACWR {acwr_value} (Spike-Zone > 1.5) — "
+                    "das aktuelle Volumen ist deutlich über dem 28-Tage-Durchschnitt. "
+                    "Tempo drosseln statt weiter zu steigern.",
+                    {"acwr": acwr_value, "zone": zone},
+                )
+            )
+        elif zone == "elevated":
+            suggestions.append(
+                _suggestion(
+                    "load_elevated",
+                    "info",
+                    CAT_LOAD,
+                    f"ACWR {acwr_value} (erhöhte Zone 1.3-1.5) — Belastung steigt "
+                    "über dem gewohnten Niveau. Entwicklung beobachten.",
+                    {"acwr": acwr_value, "zone": zone},
+                )
+            )
+        if load_status.get("deload_suggested"):
+            suggestions.append(
+                _suggestion(
+                    "deload_suggested",
+                    "info",
+                    CAT_RECOVERY,
+                    "Belastung steigt, Stärke stagniert — eine Erholungswoche "
+                    "(Deload, ~40-60 % Volumen) kann den Fortschritt wieder freischalten.",
+                    {"acwr": acwr_value, "zone": zone},
+                )
+            )
+        low_groups = load_status.get("landmark_low_groups") or []
+        if low_groups:
+            suggestions.append(
+                _suggestion(
+                    "volume_landmark_low",
+                    "info",
+                    CAT_VOLUME,
+                    "Weniger als 10 primäre Sätze diese Woche für: "
+                    + ", ".join(str(g) for g in low_groups)
+                    + " (Landmark 10-20 primäre Sätze/Woche).",
+                    {"groups": list(low_groups)},
                 )
             )
 
