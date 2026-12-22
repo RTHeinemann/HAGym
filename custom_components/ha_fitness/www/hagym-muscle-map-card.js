@@ -390,9 +390,13 @@
         if(a.is_muscle_activity===true) users.set(id,{id,name:String(a.user_name||id),activity:a.muscle_activity||{}});
         if(a.is_muscle_progress===true) progress.set(id,a.muscle_groups||{});
       }
-      const list=[...users.values()].sort((a,b)=>a.name.localeCompare(b.name,"de"));
+      // Eingeloggter HA-User zuerst: eigene Lane gewinnt, andere bleiben versteckt.
+      const ownId=this._hass?.user?.id ? String(this._hass.user.id) : null;
+      const list=ownId && users.has(ownId) ? [users.get(ownId)] :
+        [...users.values()].sort((a,b)=>a.name.localeCompare(b.name,"de"));
       // A pinned parent context can never fall back to another person's metrics.
-      const user=this._focusUserIdProp ? users.get(this._focusUserIdProp) : users.get(this._focusUserId)||list[0];
+      const user=ownId && users.has(ownId) ? users.get(ownId) :
+        (this._focusUserIdProp ? users.get(this._focusUserIdProp) : users.get(this._focusUserId)||list[0]);
       if(this._lastUser!==user?.id) {this._selected=null;this._lastUser=user?.id;}
       const dark=this._hass.themes?.darkMode ?? window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ?? false;
       const embedded=this.embedded||this._config.embedded===true;

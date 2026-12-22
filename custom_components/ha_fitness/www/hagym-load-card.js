@@ -216,7 +216,9 @@
       const root = this.shadowRoot;
       if (!root) return;
       const users = collectLoadData(this._hass);
-      const list = sortedUsers(users);
+      let list = sortedUsers(users);
+      const ownId = this._hass?.user?.id ? String(this._hass.user.id) : null;
+      if (ownId && list.some((u) => u.userId === ownId)) list = list.filter((u) => u.userId === ownId);
       if (!list.length) {
         root.innerHTML = `
           <ha-card>
@@ -228,12 +230,13 @@
       const preferred = this._focusUserId();
       const selected =
         list.find((u) => u.userId === preferred) || list.find((u) => u.named) || list[0];
-      const chips = list
+      const chips = list.length > 1
+        ? list
         .map(
           (u) =>
             `<button class="chip${u.userId === selected.userId ? " active" : ""}" data-user="${esc(u.userId)}">${esc(u.userName)}</button>`,
         )
-        .join("");
+        .join("") : "";
       root.innerHTML = `
         <ha-card>
           <div class="pad">

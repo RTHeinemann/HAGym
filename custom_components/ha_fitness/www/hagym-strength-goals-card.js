@@ -284,11 +284,14 @@
       return { type: "custom:hagym-strength-goals-card" };
     }
 
-    _allowedUsers() {
+    _allowedUsers(users) {
       const configured = this._config.users;
       if (Array.isArray(configured) && configured.length) {
         return new Set(configured.map((entry) => String(entry)));
       }
+      // Standard: nur die eigene Lane des eingeloggten HA-Users.
+      const ownId = this._hass?.user?.id ? String(this._hass.user.id) : null;
+      if (ownId && users?.has(ownId)) return new Set([ownId]);
       return null;
     }
 
@@ -457,7 +460,7 @@
 
     _renderBody() {
       const users = collectUserData(this._hass);
-      const allowedUsers = this._allowedUsers();
+      const allowedUsers = this._allowedUsers(users);
 
       const blocks = [];
       Array.from(users.values())

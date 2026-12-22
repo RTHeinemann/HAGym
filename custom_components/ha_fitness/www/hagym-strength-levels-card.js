@@ -540,9 +540,11 @@
       if (!this._hass || !this.shadowRoot) return;
       const users = collectLevelData(this._hass);
       const allow = this._allowedUsers();
-      const visible = allow
+      let visible = allow
         ? new Map(Array.from(users).filter(([id]) => allow.has(id)))
         : users;
+      const ownId = this._hass?.user?.id ? String(this._hass.user.id) : null;
+      if (ownId && visible.has(ownId)) visible = new Map([[ownId, visible.get(ownId)]]);
 
       let focusId =
         this._focusUserId && visible.has(this._focusUserId) ? this._focusUserId : null;

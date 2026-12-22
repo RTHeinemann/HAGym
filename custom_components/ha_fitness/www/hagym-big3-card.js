@@ -267,7 +267,9 @@
 
     _render() {
       if (!this._hass || !this.shadowRoot) return;
-      const users = collectLevelData(this._hass);
+      let users = collectLevelData(this._hass);
+      const ownId = this._hass?.user?.id ? String(this._hass.user.id) : null;
+      if (ownId && users.has(ownId)) users = new Map([[ownId, users.get(ownId)]]);
       let focusId = this._focusUserId;
       if (!focusId || !users.has(focusId)) {
         let best = null, bestCount = -1;

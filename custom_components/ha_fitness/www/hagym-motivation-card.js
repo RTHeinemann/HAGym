@@ -474,8 +474,9 @@
       if (!this._hass) return;
       const users = collectUserData(this._hass);
       const allowed = this._allowedUsers();
-      const visibleUsers = Array.from(users.values())
-        .filter((user) => !allowed || allowed.has(user.userId))
+      const ownId = this._hass?.user?.id ? String(this._hass.user.id) : null;
+      const visibleUsers = (ownId && users.has(ownId) ? [users.get(ownId)] :
+        Array.from(users.values()).filter((user) => !allowed || allowed.has(user.userId)))
         .sort((a, b) => a.userName.localeCompare(b.userName, "de"));
 
       const personal = collectPersonalDays(this._hass);
