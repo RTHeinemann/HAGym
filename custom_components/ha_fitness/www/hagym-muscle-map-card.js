@@ -158,46 +158,6 @@
       Q39 496 42 473Z M27 518 Q34 513 36 508 L35 551Z M48 520 L55 509 L48 555Z`,
       "M28 451 Q16 480 25 499"]
   ];
-  const LEVEL_LABELS = {1:"Einsteiger",2:"Novize",3:"Fortgeschritten",4:"Stark",5:"Elite"};
-  const BOUNDARY_PCT = {2:20,3:40,4:70,5:90};
-  const round05 = v => Math.round(v*2)/2;
-  function buildPath(b) {
-    if (!b || num(b.e1rm_kg)==null || num(b.e1rm_kg)<=0) return [];
-    const current = num(b.e1rm_kg), milestone = num(b.next_goal_weight_kg);
-    if (milestone==null || milestone<=current) return [{kind:"start",kg:current}];
-    const factor = Math.pow(milestone/current, 1/5);
-    const nodes = [{kind:"start",kg:current}];
-    for (let i=1;i<=4;i++) nodes.push({kind:"zwischen",kg:round05(current*Math.pow(factor,i))});
-    nodes.push({kind:"meilenstein",kg:milestone,level:b.next_level});
-    return nodes;
-  }
-  function levelsSection(user) {
-    const levels = user?.levels;
-    if (!levels || !levels.size) return "";
-    const blocks = [...levels.values()].sort((a,b) => String(a.exercise_name||a.pattern).localeCompare(String(b.exercise_name||b.pattern), "de")).map(b => {
-      const nodes = buildPath(b);
-      const ladder = nodes.map((n,i) => `
-        <div class="node ${n.kind}${n.kind==="zwischen"&&i===1?" next":""}">
-          <span class="dot${n.kind==="meilenstein"?" trophy":""}">${n.kind==="meilenstein"?"🏆":""}</span>
-          <span class="kg">${fmt(n.kg)} kg</span>
-          <span class="cap">${n.kind==="start"?"heute":n.kind==="zwischen"&&i===1?"nächstes Ziel":n.kind==="meilenstein"?`Level ${n.level}`:""}</span>
-        </div>${i<nodes.length-1?'<span class="link"></span>':""}`).join("");
-      const facts = [];
-      if (num(b.ratio)!=null) facts.push(`Dein e1RM ist heute ${fmt(b.ratio)}× dein Körpergewicht.`);
-      for (const f of Array.isArray(b.history_funfacts)?b.history_funfacts:[]) if (f) facts.push(f);
-      if (b.next_level!=null && BOUNDARY_PCT[b.next_level]!=null)
-        facts.push(`Meilenstein Level ${b.next_level}: dann stärker als ${BOUNDARY_PCT[b.next_level]}% des Referenz-Publikums.`);
-      return `<div class="levelblock">
-        <div class="lhead"><strong>${esc(b.exercise_name||b.pattern)}</strong>
-          <span class="badge">Level ${b.level ?? "–"} · ${esc(b.level_label||LEVEL_LABELS[b.level]||"")}</span>
-          <span class="muted">e1RM ${fmt(b.e1rm_kg, " kg")} · ${fmt(b.ratio)}× KG · ${fmt(b.percentile)} Perz.</span></div>
-        <div class="ladder">${ladder}</div>
-        ${facts.map(f=>`<p class="fact">🎯 ${esc(f)}</p>`).join("")}
-      </div>`;
-    }).join("");
-    return `<details class="levels"><summary>💪 Stärke-Level &amp; Auto-Ziele ${arrow}</summary>
-      <p class="note">JSAMS-2024-Normen (n=809.986 Wettkampf-Lifts) als ehrlicher Hintergrund — dein Ziel ist dein eigener Fortschritt.</p>${blocks}</details>`;
-  }
   function diagram(isFront,model) {
     const regions = isFront ? front : back;
     const side = isFront ? "front" : "back";
@@ -363,7 +323,6 @@
     </div>
     ${legend(model)}
     ${details(model)}
-    ${levelsSection(model.user)}
     ${extra.length?`<details class="other"><summary>Weitere Muskelgruppen (${extra.length}) ${arrow}</summary>
       ${extra.map(id=>`<button type="button" class="line" data-extra="${esc(id)}">${esc(items.get(id).name)}<strong>${esc(items.get(id).label)}</strong></button>`).join("")}</details>`:""}`;
   }
@@ -421,25 +380,15 @@
     }
     _render() {
       if(!this._hass) return;
-      const users=new Map(),progress=new Map(),levelsByUser=new Map(),sources=[];
+      const users=new Map(),progress=new Map(),sources=[];
       for(const [entityId,state] of Object.entries(this._hass.states||{})) {
         const a=state?.attributes;
-        if(!a || (a.is_muscle_activity!==true && a.is_muscle_progress!==true && a.is_strength_level!==true)) continue;
+        if(!a || (a.is_muscle_activity!==true && a.is_muscle_progress!==true)) continue;
         if(state.state==="unavailable") continue;
         const id=String(a.user_id||entityId);
         sources.push(state);
         if(a.is_muscle_activity===true) users.set(id,{id,name:String(a.user_name||id),activity:a.muscle_activity||{}});
         if(a.is_muscle_progress===true) progress.set(id,a.muscle_groups||{});
-        if(a.is_strength_level===true) {
-          if(!levelsByUser.has(id)) levelsByUser.set(id,new Map());
-          levelsByUser.get(id).set(String(a.pattern||""), {
-            pattern:String(a.pattern||""), exercise_name:a.exercise_name||a.pattern,
-            level: Number.isFinite(+state.state)?+state.state:null,
-            level_label:a.level_label, percentile:num(a.percentile), ratio:num(a.ratio),
-            e1rm_kg:num(a.e1rm_kg), bodyweight_kg:num(a.bodyweight_kg),
-            next_level:num(a.next_level), next_goal_weight_kg:num(a.next_goal_weight_kg),
-            history_funfacts:Array.isArray(a.history_funfacts)?a.history_funfacts:[] });
-        }
       }
       const list=[...users.values()].sort((a,b)=>a.name.localeCompare(b.name,"de"));
       // A pinned parent context can never fall back to another person's metrics.
@@ -464,7 +413,6 @@
       let body='<p class="notice">Für dieses Profil sind keine Muskelgruppendaten verfügbar.</p>';
       if(user) {
         user.progress=progress.get(user.id)||{};
-        user.levels=levelsByUser.get(user.id)||new Map();
         if(Object.keys(user.activity).length||Object.keys(user.progress).length) {
           const model=buildModel(user,this._mode,this._period,this._selected,dark);
           this._selected=model.selected;
@@ -564,22 +512,6 @@
     .grow .gtrend{font-weight:650;white-space:nowrap}
     .grow .gtrend.up{color:#1a8f5f}.grow .gtrend.down{color:#c0392b}.grow .gtrend.flat{color:var(--muted)}
     .dark .grow .gtrend.up{color:#80e1b4}.dark .grow .gtrend.down{color:#f2a596}
-    .levels{margin-top:18px;border-top:1px solid var(--line);padding-top:8px}
-    .levels summary{min-height:44px}
-    .levelblock{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:10px 0;background:var(--panel)}
-    .lhead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
-    .badge{background:#d8c3b2;color:#4a3428;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:650}
-    .dark .badge{background:#5a4632;color:#f0dcc8}
-    .ladder{display:flex;align-items:flex-start;justify-content:space-between;gap:2px}
-    .node{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0;flex:none}
-    .node .dot{width:34px;height:34px;border-radius:50%;border:2px dashed var(--line);display:flex;align-items:center;justify-content:center;background:var(--surface)}
-    .node.start .dot{border-style:solid;background:var(--muted);border-color:var(--muted)}
-    .node.next .dot{background:#b98a6b;border-color:#b98a6b}
-    .node.meilenstein .dot{background:#3f6b8a;border-color:#3f6b8a}
-    .node .kg{font-size:12.5px;font-weight:650;margin-top:5px}
-    .node .cap{font-size:11px;color:var(--muted)}
-    .ladder .link{flex:1;height:2px;background:var(--line);margin-top:17px;min-width:8px}
-    .fact{background:var(--soft);border-radius:10px;padding:7px 11px;font-size:12.5px;margin:7px 0 0}
     @container(max-width:540px){
       ha-card{padding:15px}
       .tools{flex-wrap:wrap;gap:7px;margin:13px 0}
