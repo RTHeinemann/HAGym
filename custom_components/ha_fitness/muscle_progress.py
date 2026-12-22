@@ -177,6 +177,11 @@ def theil_sen_trend(
         "trend_reason": None,
         "trend_days": len(xs),
         "trend_span_days": span_days,
+        # Fit-Parameter fuer Vorhersagen (Backtest H6): fitted(day) =
+        # intercept + slope_per_day * (day - first_day).days
+        "slope_per_day": round(slope, 4),
+        "intercept": round(intercept, 2),
+        "first_day": points[0][0],
     }
 
 
