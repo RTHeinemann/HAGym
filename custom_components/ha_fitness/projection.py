@@ -62,10 +62,12 @@ class ProjectionConfig:
     # --- Stärke-Ziel-Achse -------------------------------------------------
     # Mindestanzahl distintos Übungstage im Fenster, damit ein Trend
     # überhaupt berechnet wird (weniger = zu verrauscht).
-    min_exercise_days: int = 4
+    # H6-Backtest (22.12., LIVE): lockeres Gate (4/21) -> MAE 84-191 %;
+    # 6 Tage / 28 d Spanne -> MAE 32 % (28 d) / 5 % (56 d).
+    min_exercise_days: int = 6
     # Mindest-Spanne (Tagerster->Tagletzter Mitwirkung der Übung) für
     # den Trend. Darunter: data_thin.
-    min_span_days: float = 21.0
+    min_span_days: float = 28.0
     # Ab dieser projection-Dauer (Wochen) wird long_horizon=True
     # gesetzt (Hint, keine Sperre — Ehrlichkeit vor Schönrechnen).
     long_horizon_weeks: float = 52.0

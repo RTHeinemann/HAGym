@@ -44,15 +44,17 @@ DQ = {
 
 def _rows(exercise_id: str, weights: list[float], reps: int = 5,
           start_day: int = 1) -> list[dict]:
-    """Satzzeilen über aufsteigende Wochen (11-01, 11-08, ...)."""
+    """Satzzeilen über aufsteigende Wochen (ab 2026-11-01, 7-Tage-Schritt)."""
+    from datetime import timedelta as _td
+
+    base = datetime(2026, 11, 1, 10, 0, tzinfo=timezone.utc) + _td(days=start_day - 1)
     out = []
     for i, w in enumerate(weights):
-        day = start_day + i * 7
         out.append({
             "exercise_id": exercise_id,
             "weight": w,
             "reps": reps,
-            "created_at": f"2026-11-{day:02d}T10:00:00+00:00",
+            "created_at": (base + _td(days=7 * i)).isoformat(),
         })
     return out
 
@@ -68,7 +70,7 @@ def _bundle(**kwargs):
 
 class TestAutoGoalFallback:
     def test_auto_goal_projects_without_user_goal(self):
-        rows = _rows("squat", [60, 62, 64, 66, 68])
+        rows = _rows("squat", [60, 62, 64, 66, 68, 70])  # 6 Tage / 35 d Spanne (H6-Gate)
         result = _bundle(recent_sets=rows, goals={}, auto_goals={"squat": 100.0})
         proj = result["strength_goals"]["squat"]
         assert proj["goal_source"] == "auto"
@@ -80,7 +82,7 @@ class TestAutoGoalFallback:
         assert proj["sessions_until_goal"] >= 1
 
     def test_user_goal_wins_over_auto_goal(self):
-        rows = _rows("squat", [60, 62, 64, 66, 68])
+        rows = _rows("squat", [60, 62, 64, 66, 68, 70])  # 6 Tage / 35 d Spanne (H6-Gate)
         goals = {"squat": {"target_weight": 80, "target_reps": 5}}
         result = _bundle(recent_sets=rows, goals=goals, auto_goals={"squat": 100.0})
         proj = result["strength_goals"]["squat"]
@@ -102,14 +104,14 @@ class TestAutoGoalFallback:
         assert proj["sessions_until_goal"] is None
 
     def test_none_and_nonpositive_auto_goals_skipped(self):
-        rows = _rows("squat", [60, 62, 64, 66, 68])
+        rows = _rows("squat", [60, 62, 64, 66, 68, 70])  # 6 Tage / 35 d Spanne (H6-Gate)
         result = _bundle(recent_sets=rows, goals={}, auto_goals={"squat": None})
         assert result["strength_goals"] == {}
         result2 = _bundle(recent_sets=rows, goals={}, auto_goals={"squat": 0})
         assert result2["strength_goals"] == {}
 
     def test_multiple_patterns_each_get_their_fallback(self):
-        rows = _rows("squat", [60, 62, 64, 66, 68])
+        rows = _rows("squat", [60, 62, 64, 66, 68, 70])  # 6 Tage / 35 d Spanne (H6-Gate)
         rows += _rows("deadlift", [80, 82, 84, 86, 88], start_day=2)
         result = _bundle(
             recent_sets=rows, goals={},
@@ -121,7 +123,7 @@ class TestAutoGoalFallback:
 
     def test_achieved_auto_goal_reports_zero(self):
         # Aktuelles e1RM (68×5 Epley ≈ 79) liegt über dem Auto-Ziel 50.
-        rows = _rows("squat", [60, 62, 64, 66, 68])
+        rows = _rows("squat", [60, 62, 64, 66, 68, 70])  # 6 Tage / 35 d Spanne (H6-Gate)
         result = _bundle(recent_sets=rows, goals={}, auto_goals={"squat": 50.0})
         proj = result["strength_goals"]["squat"]
         assert proj["status"] == STATUS_ACHIEVED

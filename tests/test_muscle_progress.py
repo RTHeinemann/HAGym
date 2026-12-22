@@ -154,9 +154,10 @@ class TestTrendB:
     trend_reason (insufficient_days / insufficient_span).
     """
 
-    def _ramp_rows(self, start_w: float, end_w: float, days: int = 15,
+    def _ramp_rows(self, start_w: float, end_w: float, days: int = 30,
                    exercise_id: str = "bicep_curl") -> list[dict]:
-        """Linearer Anstieg: start_w -> end_w ueber `days` Tage (reps=1)."""
+        """Linearer Anstieg: start_w -> end_w ueber `days` Tage (reps=1).
+        Default 30 Tage: Spanne 29 >= H6-Gate (6 Tage / 28 d)."""
         rows = []
         for i in range(days):
             w = start_w + (end_w - start_w) * (i / (days - 1)) if days > 1 else start_w
@@ -164,7 +165,7 @@ class TestTrendB:
         return rows
 
     def test_trend_positive_linear_ramp(self):
-        rows = self._ramp_rows(100.0, 110.0)  # +10 % ueber 14 Tage Spanne
+        rows = self._ramp_rows(100.0, 110.0)  # +10 % ueber 29 Tage Spanne
         muscle_map = _map(("bicep_curl", (("biceps", "primary", 1.0),)))
         bundle = build_user_muscle_progress(rows, muscle_map, 80.0, now=NOW)
         assert bundle["biceps"]["trend_pct"] == pytest.approx(10.0, abs=1.0)
@@ -180,7 +181,7 @@ class TestTrendB:
         assert bundle["biceps"]["trend_pct"] == pytest.approx(-10.0, abs=1.0)
 
     def test_trend_gated_insufficient_span(self):
-        rows = self._ramp_rows(100.0, 110.0, days=5)  # Spanne nur 4 Tage
+        rows = self._ramp_rows(100.0, 110.0, days=6)  # 6 Tage, aber Spanne nur 5 d (< 28)
         muscle_map = _map(("bicep_curl", (("biceps", "primary", 1.0),)))
         bundle = build_user_muscle_progress(rows, muscle_map, 80.0, now=NOW)
         assert bundle["biceps"]["trend_pct"] is None
@@ -199,7 +200,7 @@ class TestTrendB:
     def test_trend_robust_to_single_outlier(self):
         # Sauberer Anstieg 100 -> 106, ein Ausreisser-Tag mit 140 kg:
         # Max-vs-Max wuerde +40 % melden; Theil-Sen bleibt bei ~+6 %.
-        rows = self._ramp_rows(100.0, 106.0, days=15)
+        rows = self._ramp_rows(100.0, 106.0, days=30)
         rows.append(_row("bicep_curl", 140.0, 1, "2026-11-08T10:00:00+00:00"))
         muscle_map = _map(("bicep_curl", (("biceps", "primary", 1.0),)))
         bundle = build_user_muscle_progress(rows, muscle_map, 80.0, now=NOW)
@@ -278,4 +279,4 @@ class TestMeta:
 
     def test_defaults_exposed(self):
         assert DEFAULT_WINDOW_DAYS == 28
-        assert DEFAULT_MIN_RECENT_SETS == 3
+        assert DEFAULT_MIN_RECENT_SETS == 6  # H6-Gate: 6 Tage / 28 d

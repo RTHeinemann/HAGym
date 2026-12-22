@@ -14,7 +14,7 @@ B) Intra-indueller Trend (H5, 22.12.2026): Theil-Sen-Robuststeigung
   resistent gegen Ausreisser) statt Max-vs-Max. trend_pct = gefittete
   Aenderung ueber die beobachtete Spanne in %; trend_confidence aus
   Residual-Streuung und Anzahl der Trainingstage. Gating: mindestens
-  3 Trainingstage und >= 14 Tage Spanne, sonst ehrlich None mit
+  6 Trainingstage und >= 28 Tage Spanne, sonst ehrlich None mit
   Grund (insufficient_days / insufficient_span).
 
 Ehrlich-Regeln (gleiche Philosophie wie der Rest der Coaching-Schicht):
@@ -45,8 +45,10 @@ __all__ = [
 
 DEFAULT_WINDOW_DAYS = 28
 # H5: Theil-Sen-Gating (ersetzt das alte min_recent_sets-Gate).
-DEFAULT_MIN_TREND_DAYS = 3
-DEFAULT_MIN_TREND_SPAN_DAYS = 14
+# H6-Backtest (22.12., LIVE-Historie): 3 Tage / 14 d Spanne -> MAE 84 %
+# (28 d) bzw. 191 % (56 d); 6 Tage / 28 d -> MAE 32 % bzw. 5 %.
+DEFAULT_MIN_TREND_DAYS = 6
+DEFAULT_MIN_TREND_SPAN_DAYS = 28
 # Backwards-compat-Alias (frueheres min_recent_sets-Gate).
 DEFAULT_MIN_RECENT_SETS = DEFAULT_MIN_TREND_DAYS
 
