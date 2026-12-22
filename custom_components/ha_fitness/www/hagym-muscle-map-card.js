@@ -1,392 +1,494 @@
-/* hagym-muscle-map-card — Muscle Body Map (Lucas-Freigabe 22.12.2026).
- *
- * Anatomische Vorder-/Rückansicht, regionsweise eingefärbt aus den
- * periodischen Muskelgruppen-Aktivitäten (Sensor is_muscle_activity) und
- * der Kraftentwicklung (is_muscle_progress, 28-Tage-Trend).
- *
- * SVG: eigene, regionsgetrennte Vektorgrafik. Linke Körperhälfte als
- * Pfade in <defs>, rechte Seite per gespiegeltem <use> — identische
- * Proportionen garantiert. HAGym hat keine Lateralität, daher erhalten
- * beide Seiten denselben Wert. Lizenz: eigener Code (MIT, Repo).
- * Modi: frequency | volume | sets | recency | strength.
- * Farbgrenzen absolut (dokumentiert in docs/MUSCLE_BODY_MAP.md), kein
- * relatives Ranking. Keine Migration, keine eigene Progressionsformel.
+/* HAGym • Muscle Body Map
+ * Lovelace resource, no dependencies. The parent may set embedded and focusUserId.
+ * HA provides all metrics. The renderer never infers laterality or recovery.
  */
-class HAGymMuscleMapCard extends HTMLElement {
-  constructor() {
-    super();
-    this.attachShadow({ mode: "open" });
-    this._hass = null;
-    this._config = {};
-    this._period = "last_28_days";
-    this._mode = "frequency";
-    this._selected = null;
-    this._focusUserId = null;
-    this._focusUserIdProp = null;
-    this.embedded = false;
-    try {
-      this._focusUserId = window.localStorage?.getItem("hagym-muscle-map-focus") || null;
-    } catch { /* localStorage blockiert — Fokus bleibt sessional */ }
+(() => {
+  "use strict";
+  const TAG = "hagym-muscle-map-card";
+  if (customElements.get(TAG)) return;
+
+  const periods = {last_7_days:7, last_14_days:14, last_28_days:28, last_12_weeks:84};
+  const titles = {frequency:"Trainingstage", volume:"Gewichtetes Volumen", sets:"Sätze",
+                  recency:"Zuletzt trainiert", strength:"Kraftentwicklung"};
+  const labels = {
+    chest:"Brust", shoulders:"Schultern", traps:"Trapezmuskel", biceps:"Bizeps",
+    triceps:"Trizeps", forearms:"Unterarme", abs:"Bauch", obliques:"Seitlicher Bauch",
+    core:"Rumpf", abductors:"Abduktoren", adductors:"Adduktoren", quadriceps:"Quadrizeps",
+    calves:"Waden", glutes:"Gesäß", hamstrings:"Beinbeuger", lats:"Latissimus",
+    erector_spinae:"Rückenstrecker", rhomboids:"Rautenmuskel", back:"Rücken"
+  };
+  const roles = {primary:"Primär", secondary:"Sekundär", stabilizer:"Stabilisierend"};
+  const attr = (obj,key) => obj && Object.hasOwn(obj,key) ? obj[key] : undefined;
+  const esc = x => String(x ?? "").replace(/[&<>"']/g, c =>
+    ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const num = v => (typeof v==="number" || (typeof v==="string" && v.trim())) && Number.isFinite(+v) ? +v : null;
+  const fmt = (v,unit="") => num(v)==null ? "–" : num(v).toLocaleString("de-DE",{maximumFractionDigits:1})+unit;
+  const trendLabel = v => num(v)==null ? "Noch kein Krafttrend" :
+    (num(v)>0?"+":"")+num(v).toLocaleString("de-DE",{minimumFractionDigits:1,maximumFractionDigits:1})+" %";
+  const ago = v => num(v)==null ? "Keine Zeitangabe" : +v<=0 ? "Heute" : +v===1 ? "Gestern" : "Vor "+fmt(v)+" Tagen";
+  const dateLabel = value => String(value||"").slice(0,10).replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3.$2.$1");
+  const relative = mode => mode==="recency" || mode==="strength";
+  const palette = dark => dark ?
+    ["#46565e","#38715f","#389b72","#56c991","#97edac"] :
+    ["#cdd7db","#b6e8cd","#6dce9b","#21a974","#007351"];
+  // Absolute cutoffs from the supplied card. Swatches and text share thresholds.
+  function scale(mode, key, dark) {
+    const colors = palette(dark);
+    if (mode==="strength") return {colors:["#e69947",colors[1],colors[4]], ticks:["Fallend","Stabil","Steigend"]};
+    if (mode==="recency") return {colors,ticks:["> 14 T.","8–14","3–7","1–2","Heute"]};
+    const [a,b,c] = mode==="volume" ? [150,500,1500] : mode==="sets" ? [6,13,21] :
+      [0.15,0.35,0.6].map(n=>Math.ceil(n*periods[key]));
+    const range = (low,high) => low===high ? fmt(low) : fmt(low)+"–"+fmt(high);
+    return {colors,cuts:[a,b,c], ticks:mode==="volume" ? ["0","< 150","ab 150","ab 500","ab 1.500"] :
+      ["0",range(1,a-1),range(a,b-1),range(b,c-1),fmt(c)+"+"]};
   }
-
-  // Eingebettet (z. B. in der Motivationskarte): Fokus kommt vom Eltern-Element.
-  set focusUserId(value) {
-    this._focusUserIdProp = value || null;
-    this._render();
+  function reading(mode,key,activity,progress,grade) {
+    const p = activity?.periods?.[key];
+    const v = num(({frequency:p?.training_days,sets:p?.sets,volume:p?.weighted_volume,
+                    recency:activity?.days_since_last,strength:progress?.trend_pct})[mode]);
+    if (v===null || (mode!=="strength" && v<0)) return {label:"Keine Daten", index:-1};
+    if (mode==="strength") return {label:trendLabel(v),index:v>=2?2:v> -2?1:0};
+    if (mode==="recency") return {label:ago(v),index:v===0?4:v<=2?3:v<=7?2:v<=14?1:0};
+    const unit = mode==="frequency" ? (v===1?" Tag":" Tage") : mode==="volume"?" kg":v===1?" Satz":" Sätze";
+    return {label:fmt(v,unit),index:v===0?0:1+grade.cuts.filter(c=>v>=c).length};
   }
+  // Original SVG geometry in local coordinates: sagittal plane x=0, head to toe y=0…616.
+  // Pairs share both the data key and the focus state. Lines are non-interactive.
+  const contour = `M0 5
+    C17 5 25 15 25 35 Q30 32 27 44 Q26 50 23 50
+    Q22 57 18 62 L19 75 C22 84 41 87 56 93
+    C74 94 82 109 83 126 Q85 133 84 140
+    Q92 153 94 179 L97 190 Q107 197 111 219 L120 258
+    Q122 266 130 272 L141 285 Q145 290 140 291 Q137 292 130 285
+    L132 304 Q132 310 128 307 L126 294 L126 313 Q124 318 121 314
+    L120 296 L119 315 Q117 320 114 315 L113 295 L111 309 Q109 313 107 309
+    L107 291 Q105 284 108 272 L107 262 L87 224 Q79 211 78 196
+    Q68 184 65 168 L60 149 Q58 167 53 182 L46 206
+    Q44 214 48 229 L54 256 C59 285 69 319 64 354
+    Q63 372 55 394 Q50 407 52 423 Q51 432 52 440
+    C56 462 64 473 57 512 L51 551 L52 570 Q56 577 55 587
+    L68 602 Q72 610 66 611 L37 611 Q30 611 31 604
+    L31 587 Q27 582 31 573 L32 552 Q30 531 20 507
+    Q12 488 17 467 L20 444 Q14 424 16 407
+    C17 389 6 367 5 332 L1 305 L0 304`;
+  const neutralFront = `M0 74 Q8 73 17 61 M6 98 Q10 83 16 72
+    M1 304 L11 291 M21 410 Q24 428 37 430 Q45 424 47 408
+    M25 442 Q29 448 33 448 M37 452 Q44 500 41 545
+    M36 568 L34 590 M49 577 L56 596 M37 608 L37 603 M46 610 L45 605
+    M109 270 Q114 277 113 284 M117 275 L126 282`;
+  const neutralBack = `M0 67 Q13 67 18 61 M0 71 L0 83
+    M0 272 L0 304 M29 417 Q33 428 44 435 M48 415 Q39 428 33 440
+    M31 510 Q41 534 38 573 M49 520 L46 575 M34 586 Q42 579 51 587
+    M109 270 L111 287 M116 268 L120 286 M120 267 L127 283`;
 
-  setConfig(config) {
-    this._config = config || {};
-  }
-
-  getCardSize() { return 10; }
-
-  set hass(hass) {
-    this._hass = hass;
-    this._render();
-  }
-
-  _users() {
-    const users = new Map();
-    for (const [entityId, state] of Object.entries(this._hass.states)) {
-      const attrs = state.attributes || {};
-      if (attrs.is_muscle_activity !== true) continue;
-      const id = attrs.user_id || entityId;
-      users.set(id, {
-        userId: id,
-        name: attrs.user_name || id,
-        activity: attrs.muscle_activity || {},
-      });
-    }
-    return [...users.values()].sort((a, b) => String(a.name).localeCompare(String(b.name), "de"));
-  }
-
-  _strengthFor(userId) {
-    for (const state of Object.values(this._hass.states)) {
-      const attrs = state.attributes || {};
-      if (attrs.is_muscle_progress === true && attrs.user_id === userId) {
-        return attrs.muscle_groups || {};
-      }
-    }
-    return {};
-  }
-
-  _selectUser(userId) {
-    if (userId === this._focusUserId) return;
-    this._focusUserId = userId;
-    this._selected = null;
-    try { window.localStorage?.setItem("hagym-muscle-map-focus", userId); } catch { /* ignore */ }
-    this._hass.callService("ha_fitness", "select_user", { user_id: userId })
-      .catch((error) => console.warn("HAGym muscle map: select_user fehlgeschlagen", error));
-    this._render();
-  }
-
-  /* ---- Farb-Logik (absolut, dokumentiert) ---- */
-  _fillFor(groupId, bundle, periodKey, strengthBundle) {
-    const gray = "var(--body-base, #9aa0a6)";
-    const noData = "var(--body-base, #9aa0a6)";
-    if (!bundle) return { fill: noData, label: "Keine Daten" };
-    const period = (bundle.periods || {})[periodKey] || {};
-    switch (this._mode) {
-      case "frequency": {
-        if (period.sets === 0 && !period.training_days) return { fill: gray, label: "Keine Aktivität" };
-        const ratio = period.training_days / (PERIOD_DAYS[periodKey] || 28);
-        if (ratio >= 0.6) return { fill: "#2e9e44", label: `${period.training_days} Trainingstage` };
-        if (ratio >= 0.35) return { fill: "#6fbf63", label: `${period.training_days} Trainingstage` };
-        if (ratio >= 0.15) return { fill: "#a8d8a0", label: `${period.training_days} Trainingstage` };
-        return { fill: "#d7ecd4", label: `${period.training_days} Trainingstage` };
-      }
-      case "volume": {
-        const v = period.weighted_volume || 0;
-        if (v === 0) return { fill: gray, label: "Keine Aktivität" };
-        if (v >= 1500) return { fill: "#2e9e44", label: `${fmtKg(v)} gewichtetes Volumen` };
-        if (v >= 500) return { fill: "#6fbf63", label: `${fmtKg(v)} gewichtetes Volumen` };
-        if (v >= 150) return { fill: "#a8d8a0", label: `${fmtKg(v)} gewichtetes Volumen` };
-        return { fill: "#d7ecd4", label: `${fmtKg(v)} gewichtetes Volumen` };
-      }
-      case "sets": {
-        const s = period.sets || 0;
-        if (s === 0) return { fill: gray, label: "Keine Aktivität" };
-        if (s > 20) return { fill: "#2e9e44", label: `${s} Sätze` };
-        if (s >= 13) return { fill: "#6fbf63", label: `${s} Sätze` };
-        if (s >= 6) return { fill: "#a8d8a0", label: `${s} Sätze` };
-        return { fill: "#d7ecd4", label: `${s} Sätze` };
-      }
-      case "recency": {
-        const days = bundle.days_since_last;
-        if (days === null || days === undefined) return { fill: noData, label: "Keine Daten" };
-        if (days <= 0) return { fill: "#2e9e44", label: "Heute trainiert" };
-        if (days <= 2) return { fill: "#6fbf63", label: `Vor ${days} Tag${days === 1 ? "" : "en"}` };
-        if (days <= 7) return { fill: "#a8d8a0", label: `Vor ${days} Tagen` };
-        if (days <= 14) return { fill: "#d7ecd4", label: `Vor ${days} Tagen` };
-        return { fill: gray, label: `Vor ${days} Tagen` };
-      }
-      case "strength": {
-        const trend = strengthBundle?.trend_pct;
-        if (trend === null || trend === undefined) return { fill: noData, label: "Datenlage dünn" };
-        if (trend >= 2) return { fill: "#2e9e44", label: `Kraft +${trend.toFixed(1)} % (28 d)` };
-        if (trend > -2) return { fill: "#a8d8a0", label: `Kraft stabil (${trend >= 0 ? "+" : ""}${trend.toFixed(1)} %)` };
-        return { fill: "#d97706", label: `Kraft ${trend.toFixed(1)} % (28 d)` };
-      }
-      default: return { fill: gray, label: "" };
-    }
-  }
-
-  _legend() {
-    const items = [
-      ["#9aa0a6", "Keine Aktivität"],
-      ["#d7ecd4", "Geringe Aktivität"],
-      ["#a8d8a0", "Moderate Aktivität"],
-      ["#6fbf63", "Höhere Aktivität"],
-      ["#2e9e44", "Hohe Aktivität"],
-    ];
-    if (this._mode === "strength") {
-      return [
-        ["#9aa0a6", "Datenlage dünn"],
-        ["#d97706", "Abnehmend"],
-        ["#a8d8a0", "Stabil"],
-        ["#2e9e44", "Steigend"],
-      ];
-    }
-    return items;
-  }
-
-  _svg(view) {
-    const defs = view === "front" ? FRONT_DEFS : BACK_DEFS;
-    const regions = view === "front" ? FRONT_REGIONS : BACK_REGIONS;
-    const body = this._currentUser();
-    const strength = body ? this._strengthFor(body.userId) : {};
-    let uses = "";
-    for (const region of regions) {
-      const groupId = REGION_TO_GROUP[region.id];
-      const bundle = body ? body.activity[groupId] : null;
-      const { fill, label } = this._fillFor(groupId, bundle, this._period, strength[groupId]);
-      const name = bundle?.name || groupId;
-      const selected = this._selected === groupId ? " selected" : "";
-      const transform = region.mirror ? ` transform="translate(200 0) scale(-1 1)"` : "";
-      uses += `<use href="#${region.def}" class="region${selected}" data-region="${region.id}" data-group="${groupId}" tabindex="0" role="button" aria-label="${escapeHtml(name)}: ${escapeHtml(label)}" style="fill:${fill}"${transform}/>`;
-    }
-    return `<svg viewBox="0 0 200 440" class="body-svg" role="group" aria-label="${view === "front" ? "Vorderansicht" : "Rückansicht"}">
-      <defs>${defs}</defs>
-      <ellipse cx="100" cy="30" rx="17" ry="21" class="head"/>
-      <path d="${SILHOUETTE}" class="silhouette"/>
-      <g clip-path="url(#bodyClip-${view})">${uses}</g>
-    </svg>`;
-  }
-
-  _currentUser() {
-    const users = this._users();
-    if (!users.length) return null;
-    const focusId = this._focusUserIdProp || this._focusUserId;
-    return users.find((u) => u.userId === focusId) || users[0];
-  }
-
-  _detailHtml(body) {
-    if (!body) return `<p class="hint">Noch keine Benutzerdaten.</p>`;
-    const bundle = body.activity[this._selected];
-    if (!this._selected || !bundle) {
-      return `<p class="hint">Tippe auf eine Muskelregion (oder wähle unten aus), um Details zu sehen.</p>`;
-    }
-    const period = (bundle.periods || {})[this._period] || {};
-    const strength = this._strengthFor(body.userId)[this._selected];
-    const last = bundle.last_trained
-      ? `${fmtDate(bundle.last_trained)}${bundle.days_since_last !== null && bundle.days_since_last !== undefined ? ` (vor ${bundle.days_since_last} Tag${bundle.days_since_last === 1 ? "" : "en"})` : ""}`
-      : "noch nie";
-    const top = (period.top_exercises || []).length
-      ? `<ul>${period.top_exercises.map((t) => `<li>${escapeHtml(t.name)} — ${fmtKg(t.weighted_volume)} (${t.sets} Sätze)</li>`).join("")}</ul>`
-      : `<p class="hint">Keine Übungen im gewählten Zeitraum.</p>`;
-    const roles = (bundle.roles || []).length
-      ? `<p class="roles">Beteiligung: ${bundle.roles.map((r) => ROLE_LABELS[r] || r).join(" · ")}</p>`
-      : "";
-    const trend = strength && strength.trend_pct !== null && strength.trend_pct !== undefined
-      ? `<p>Kraftentwicklung (28 d): <strong>${strength.trend_pct >= 0 ? "+" : ""}${strength.trend_pct.toFixed(1)} %</strong></p>`
-      : `<p class="hint">Kraftentwicklung: Datenlage dünn.</p>`;
-    return `<h3>${escapeHtml(bundle.name)}</h3>
-      <p>${period.training_days || 0} Trainingstage · ${period.sets || 0} Sätze · ${fmtKg(period.weighted_volume || 0)} gewichtetes Volumen</p>
-      <p>Zuletzt trainiert: ${escapeHtml(last)}</p>${roles}${trend}
-      <p class="sub">Häufigste Übungen (Zeitraum):</p>${top}`;
-  }
-
-  _render() {
-    if (!this._hass) return;
-    const users = this._users();
-    const body = this._currentUser();
-    const mapped = new Set(Object.keys(GROUP_TO_REGIONS));
-    const unmapped = body ? Object.values(body.activity).filter((g) => !mapped.has(g.muscle_group_id)) : [];
-    const periodChips = Object.entries(PERIOD_DAYS).map(([key, days]) =>
-      `<button class="chip${this._period === key ? " active" : ""}" data-period="${key}">${days === 84 ? "Letzte 12 Wochen" : `Letzte ${days} Tage`}</button>`).join("");
-    const modeChips = MODES.map((m) =>
-      `<button class="chip${this._mode === m.key ? " active" : ""}" data-mode="${m.key}">${m.label}</button>`).join("");
-    const userChips = this.embedded
-      ? ""
-      : users.map((u) =>
-      `<button class="chip user-chip${body && u.userId === body.userId ? " active" : ""}" data-user="${u.userId}">${escapeHtml(u.name)}</button>`).join("");
-    const groupOptions = body ? Object.values(body.activity).map((g) =>
-      `<option value="${escapeHtml(g.muscle_group_id)}"${this._selected === g.muscle_group_id ? " selected" : ""}>${escapeHtml(g.name)}</option>`).join("") : "";
-    const legend = this._legend().map(([color, label]) =>
-      `<span class="legend-item"><span class="swatch" style="background:${color}"></span>${escapeHtml(label)}</span>`).join("");
-    const unmappedHtml = unmapped.length
-      ? `<h3>Nicht anatomisch abbildbar</h3><ul>${unmapped.map((g) => `<li>${escapeHtml(g.name)} — ${((g.periods || {})[this._period]?.training_days || 0)} Trainingstage</li>`).join("")}</ul>`
-      : "";
-
-    this.shadowRoot.innerHTML = `
-    <style>
-      :host { display: block; }
-      ha-card { padding: 16px; }
-      h2 { margin: 0 0 12px; font-size: 20px; }
-      .row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; align-items: center; }
-      .label { font-size: 12px; color: var(--secondary-text-color); margin-right: 4px; }
-      .chip { border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); border-radius: 16px; padding: 4px 12px; cursor: pointer; font-size: 13px; }
-      .chip.active { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
-      .bodies { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-      .body-wrap { flex: 1 1 200px; max-width: 260px; }
-      .body-svg { width: 100%; height: auto; display: block; }
-      .silhouette, .head { fill: var(--body-base, #8a8f94); }
-      .region { stroke: var(--divider-color, #666); stroke-width: 1; cursor: pointer; transition: fill .15s; }
-      .region:hover, .region:focus { stroke: var(--primary-color); stroke-width: 2; outline: none; }
-      .region.selected { stroke: var(--primary-color); stroke-width: 2.5; }
-      @media (prefers-color-scheme: dark) { :host { --body-base: #565b60; } }
-      .legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; font-size: 12px; }
-      .legend-item { display: inline-flex; align-items: center; gap: 5px; }
-      .swatch { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--divider-color); display: inline-block; }
-      .detail { margin-top: 12px; }
-      .detail h3 { margin: 8px 0 4px; }
-      .hint { color: var(--secondary-text-color); font-size: 13px; }
-      .sub { color: var(--secondary-text-color); font-size: 12px; margin-bottom: 2px; }
-      .roles { font-size: 13px; }
-      select { max-width: 100%; }
-    </style>
-    <ha-card>
-      <h2>Muskelaktivität</h2>
-      ${this.embedded ? "" : `<div class="row"><span class="label">Benutzer</span>${userChips}</div>`}
-      <div class="row"><span class="label">Zeitraum</span>${periodChips}</div>
-      <div class="row"><span class="label">Darstellung</span>${modeChips}</div>
-      <div class="bodies">
-        <div class="body-wrap">${this._svg("front")}</div>
-        <div class="body-wrap">${this._svg("back")}</div>
-      </div>
-      <div class="legend">${legend}</div>
-      <div class="row"><span class="label">Muskelgruppe</span>
-        <select id="group-select" aria-label="Muskelgruppe wählen"><option value="">— auswählen —</option>${groupOptions}</select>
-      </div>
-      <div class="detail">${this._detailHtml(body)}</div>
-      ${unmappedHtml}
-    </ha-card>`;
-
-    this.shadowRoot.querySelectorAll("[data-period]").forEach((el) =>
-      el.addEventListener("click", () => { this._period = el.dataset.period; this._render(); }));
-    this.shadowRoot.querySelectorAll("[data-mode]").forEach((el) =>
-      el.addEventListener("click", () => { this._mode = el.dataset.mode; this._render(); }));
-    this.shadowRoot.querySelectorAll("[data-user]").forEach((el) =>
-      el.addEventListener("click", () => this._selectUser(el.dataset.user)));
-    this.shadowRoot.querySelectorAll(".region").forEach((el) => {
-      el.addEventListener("click", () => { this._selected = el.dataset.group; this._render(); });
-      el.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); this._selected = el.dataset.group; this._render(); }
-      });
-    });
-    const select = this.shadowRoot.querySelector("#group-select");
-    if (select) select.addEventListener("change", () => { this._selected = select.value || null; this._render(); });
-  }
-}
-
-function fmtKg(value) {
-  return `${Number(value || 0).toLocaleString("de-DE", { maximumFractionDigits: 0 })} kg`;
-}
-function fmtDate(iso) {
-  const d = new Date(`${iso}T12:00:00`);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("de-DE");
-}
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-
-const PERIOD_DAYS = { last_7_days: 7, last_14_days: 14, last_28_days: 28, last_12_weeks: 84 };
-const MODES = [
-  { key: "frequency", label: "Trainingshäufigkeit" },
-  { key: "volume", label: "Trainingsvolumen" },
-  { key: "sets", label: "Trainingssätze" },
-  { key: "recency", label: "Zuletzt trainiert" },
-  { key: "strength", label: "Kraftentwicklung" },
-];
-const ROLE_LABELS = { primary: "Primär", secondary: "Sekundär", stabilizer: "Stabilisierend" };
-
-const SILHOUETTE =
-  "M88,50 C74,54 58,60 48,72 C40,82 38,100 40,118 C42,138 46,158 48,176 C49,192 50,202 52,208 L62,208 C60,192 59,178 59,162 C59,148 60,138 62,130 C64,146 64,170 66,196 C67,216 66,232 64,246 C62,262 60,280 62,296 C64,312 68,326 72,340 C74,358 74,378 72,398 L86,398 C88,378 89,360 88,344 C87,330 86,320 86,306 L92,306 C92,286 92,268 94,254 C95,248 98,244 100,244 C102,244 105,248 106,254 C108,268 108,286 108,306 L114,306 C114,320 113,330 112,344 C111,360 112,378 114,398 L128,398 C126,378 126,358 128,340 C132,326 136,312 138,296 C140,280 138,262 136,246 C134,232 133,216 134,196 C136,170 136,146 138,130 C140,138 141,148 141,162 C141,178 140,192 138,208 L148,208 C150,202 151,192 152,176 C154,158 158,138 160,118 C162,100 160,82 152,72 C142,60 126,54 112,50 Z";
-
-const FRONT_DEFS = `
-  <path id="m-traps-front" d="M90,52 C78,54 66,60 57,68 L63,75 C73,67 85,62 95,60 C96,56 95,53 90,52 Z"/>
-  <path id="m-chest" d="M88,80 C76,82 64,90 60,102 C57,114 62,126 72,132 C82,137 92,136 96,130 C98,116 97,94 88,80 Z"/>
-  <path id="m-deltoid" d="M57,68 C47,76 42,90 44,104 C46,116 55,122 63,118 C67,106 67,86 57,68 Z"/>
-  <path id="m-biceps" d="M51,120 C49,138 51,156 56,168 C61,170 65,164 65,150 C65,136 61,124 51,120 Z"/>
-  <path id="m-forearms" d="M55,172 C54,188 55,200 58,208 L66,206 C66,194 66,182 65,170 C61,168 57,169 55,172 Z"/>
-  <path id="m-abs" d="M76,138 C74,162 76,190 88,202 L112,202 C124,190 126,162 124,138 C112,144 88,144 76,138 Z"/>
-  <path id="m-obliques" d="M72,140 C66,154 66,174 72,190 C76,198 82,202 88,202 L88,152 C82,144 76,140 72,140 Z"/>
-  <path id="m-core" d="M80,206 C82,218 88,226 100,228 C112,226 118,218 120,206 C108,212 92,212 80,206 Z"/>
-  <path id="m-abductors" d="M70,230 C62,240 58,258 60,276 C64,284 70,282 72,270 C72,254 72,240 70,230 Z"/>
-  <path id="m-quadriceps" d="M72,230 C66,254 64,284 68,310 C70,324 78,332 86,330 C92,314 94,288 94,264 C94,250 88,236 72,230 Z"/>
-  <path id="m-adductors" d="M94,264 C92,284 92,306 94,324 C98,326 100,320 100,302 C100,284 99,270 94,264 Z"/>
-  <path id="m-calves-front" d="M74,334 C72,354 73,376 77,392 L87,392 C88,374 89,354 88,336 C84,332 78,332 74,334 Z"/>
-  <clipPath id="bodyClip-front"><path d="${SILHOUETTE}"/></clipPath>`;
-
-const BACK_DEFS = `
-  <path id="m-traps-back" d="M100,54 C92,58 84,64 76,72 C68,80 62,88 58,96 C70,94 86,90 96,82 C99,74 100,64 100,54 Z"/>
-  <path id="m-rhomboids" d="M88,88 C80,94 76,104 78,116 C84,122 92,120 94,110 C95,102 93,92 88,88 Z"/>
-  <path id="m-back-mid" d="M82,122 C76,136 76,154 82,168 C88,174 94,170 94,156 C94,142 90,130 82,122 Z"/>
-  <path id="m-latissimus" d="M94,120 C84,132 76,150 74,170 C74,186 80,198 88,204 C92,190 94,170 94,150 C94,138 94,128 94,120 Z"/>
-  <path id="m-erector" d="M94,64 C92,92 92,132 94,168 C94,188 96,204 98,216 L102,216 C104,204 106,188 106,168 C108,132 108,92 106,64 C102,66 98,66 94,64 Z"/>
-  <path id="m-glutes" d="M74,228 C68,242 68,258 74,270 C82,278 92,276 96,266 C96,250 92,236 84,230 C80,228 77,228 74,228 Z"/>
-  <path id="m-hamstrings" d="M72,276 C66,298 66,322 72,338 C78,344 86,342 88,330 C90,308 88,288 82,278 C79,275 75,275 72,276 Z"/>
-  <path id="m-calves" d="M74,342 C70,362 70,382 76,396 L88,396 C90,380 90,360 88,344 C84,340 78,339 74,342 Z"/>
-  <clipPath id="bodyClip-back"><path d="${SILHOUETTE}"/></clipPath>`;
-
-function _pair(base, def, group) {
-  return [
-    { id: `${base}_left`, def, group },
-    { id: `${base}_right`, def, group, mirror: true },
+  // [region name, sensor key, contours, optional ornament]
+  const front = [
+    ["traps_front","traps",`M18 77 Q26 86 52 93 Q45 94 38 100 L24 97Z`],
+    ["deltoid_front","shoulders",`M39 99 C62 86 83 104 82 136 Q74 135 62 126 C55 118 58 105 39 99Z`,
+      "M55 99 Q71 101 78 127"],
+    ["chest","chest",`M2 118 C2 104 9 101 23 101 C43 100 51 108 55 119
+       L60 131 C51 131 48 152 29 154 C18 155 8 153 3 149 Q1 139 2 118Z`,
+      "M9 112 Q25 105 45 116 M7 147 Q28 157 45 139"],
+    ["biceps","biceps",`M61 132 C75 136 89 152 86 186 Q82 190 74 181
+       Q63 166 61 132Z M77 136 Q91 141 93 183 L89 185 Q89 154 77 136Z`,
+      "M67 145 Q78 154 81 177"],
+    ["forearms","forearms",`M89 188 Q96 185 103 199 Q111 212 118 258 L113 259
+      Q108 233 94 215 Q88 205 89 188Z M85 192 Q77 197 86 218 L107 259 L110 258
+      Q104 234 95 221 Q86 207 85 192Z`,"M96 197 Q106 218 112 243"],
+    ["abs","abs",`M3 158 Q12 156 23 160 Q27 165 26 181
+      Q22 185 3 181Z M3 185 Q16 187 26 185 L25 206 Q21 209 3 206Z
+      M3 210 Q18 213 25 210 L24 231 Q21 235 3 232Z`],
+    ["core","core",`M3 236 Q15 239 24 235 Q24 262 15 280 L4 291 Q1 263 3 236Z`],
+    ["obliques","obliques",`M29 158 Q48 154 56 139 L52 161 L31 174Z
+      M31 178 L51 166 L48 180 L30 193Z M30 197 L47 185 L44 200 L29 213Z
+      M29 217 L43 205 Q42 220 47 233 L29 251Z`],
+    ["abductors","abductors",`M48 240 Q56 267 59 294 L49 277 L42 252Z`],
+    ["adductors","adductors",`M38 255 Q31 270 6 299 Q5 316 13 348
+      Q16 318 29 298Z M39 266 Q36 291 27 311 L16 359 Q13 329 39 266Z`],
+    ["quadriceps","quadriceps",`M43 266 C49 297 55 337 37 386 Q31 401 27 374
+       C22 345 34 301 43 266Z M52 286 Q71 317 59 371
+       Q55 391 43 403 Q40 398 42 384 Q56 344 52 286Z
+       M22 337 C21 378 33 384 30 401 Q26 415 18 404 Q13 374 22 337Z`,
+       "M41 295 Q29 350 34 374 M60 320 Q63 360 49 383"],
+    ["calves_front","calves",`M21 446 Q25 454 31 467 Q40 485 31 522
+       Q11 497 21 446Z M50 448 Q63 475 53 518 L48 563 L45 552 Q51 492 50 448Z`]
   ];
-}
+  const back = [
+    ["traps_back","traps",`M2 73 L15 69 Q18 84 49 94 Q34 99 24 115
+      L3 162Z`,"M7 84 L7 139 M11 90 L29 99"],
+    ["deltoid_post","shoulders",`M34 105 Q48 89 65 99 Q82 107 82 139
+      Q71 135 58 120 Q47 110 34 105Z`,"M52 100 Q71 106 76 129"],
+    ["triceps","triceps",`M60 126 Q77 136 80 157 L84 185 Q77 186 70 171
+      Q63 157 60 126Z M78 138 Q94 149 93 184 L88 187 Q84 151 78 138Z`,
+      "M68 142 Q73 152 75 171"],
+    ["forearms_back","forearms",`M93 190 Q106 196 111 230 L117 258 L112 257
+      Q104 224 95 213Z M89 192 Q86 201 82 201 Q84 215 107 257
+      Q102 233 92 213Z`,"M99 201 Q104 217 107 229"],
+    ["rhomboids","rhomboids",`M30 109 Q43 111 57 127 Q48 137 20 132Z`],
+    ["back_mid","back",`M18 136 Q36 142 58 132 L56 146 Q32 159 11 151Z`],
+    ["latissimus","lats",`M9 155 Q33 163 56 150 C54 177 40 195 30 224
+      Q21 198 7 183 Q4 170 9 155Z`,"M14 163 Q28 170 47 162 M39 177 L30 208"],
+    ["obliques_back","obliques",`M44 195 Q39 215 47 235 L32 229Z`],
+    ["erector_spinae","erector_spinae",`M3 185 Q14 195 23 217 Q28 230 21 238
+      L4 256Z`,"M8 201 L10 239"],
+    ["abductors_back","abductors",`M24 243 L31 233 Q48 235 51 256 Q40 246 24 243Z`],
+    ["glutes","glutes",`M3 264 Q17 238 41 252 Q57 259 56 284 C54 313 14 309 5 301
+      Q0 293 3 264Z`,"M8 294 Q25 309 47 291"],
+    ["adductors_back","adductors",`M5 306 L17 311 Q19 331 13 356 Q6 347 5 306Z`],
+    ["hamstrings","hamstrings",`M21 311 Q36 311 44 307 Q25 349 25 409
+      Q13 384 16 360 Q22 334 21 311Z M49 304 L57 295
+      C67 338 62 372 48 410 Q48 384 39 364 Q35 332 49 304Z
+      M33 349 Q35 370 44 393 L33 415 Q26 396 33 349Z`,
+      "M53 316 Q45 340 51 381 M25 324 Q26 338 20 368"],
+    ["calves","calves",`M32 435 Q41 449 38 488 Q36 509 25 513
+      Q12 498 19 467 Q24 445 32 435Z M46 435 Q58 463 58 486 Q58 506 47 515
+      Q39 496 42 473Z M27 518 Q34 513 36 508 L35 551Z M48 520 L55 509 L48 555Z`,
+      "M28 451 Q16 480 25 499"]
+  ];
+  function diagram(isFront,model) {
+    const regions = isFront ? front : back;
+    const side = isFront ? "front" : "back";
+    const view = isFront ? "Vorderseite" : "Rückseite";
+    const {dark,selected,items,grade} = model;
+    const edge = dark ? "#819297" : "#abbec2";
+    const seam = dark ? "#202d33" : "#fbfdfc";
+    const base = dark ? "#38464d" : "#e4ecee";
+    const ink = dark ? "#d2f8f6" : "#143d45";
+    const paths = [1,-1].map((sign,i) => {
+      const blocks = regions.map(([id,group,d,detail]) => {
+        const {name,index,label} = items.get(group);
+        const fill = grade.colors[index] || 'url(#missing-'+side+')';
+        const chosen = group===selected;
+        const attrs = 'data-group="'+group+'" data-region="'+id+'_'+((isFront!==!!i)?'left':'right')+'"';
+        return `<g ${attrs} class="region${chosen?" selected":""}" tabindex="${i?-1:0}" role="button"
+            aria-label="${esc(name)} · ${esc(label)}" aria-pressed="${chosen}">
+          <title>${esc(name)} · ${esc(label)}</title>
+          <path class="muscle" d="${d}" fill="${fill}" stroke="${chosen?ink:seam}" stroke-width="${chosen?3.2:1.55}"/>
+          ${index>0? `<path d="${d}" fill="url(#light-${side})" pointer-events="none"/>`:""}
+          ${detail && index>0?`<path d="${detail}" stroke="#fff" stroke-width="1.45" fill="none" opacity=".27" pointer-events="none"/>`:""}
+        </g>`;
+      }).join("");
+      return `<g transform="scale(${sign} 1)">
+        <path d="${contour} L-0.45 304 L-0.45 5 Z" fill="${base}"/>
+        <path d="${contour}" fill="none" stroke="${edge}" stroke-width="1.35"/>
+        <path d="${isFront?neutralFront:neutralBack}" stroke="${edge}" stroke-width="1.25" fill="none"/>
+        ${blocks}
+      </g>`;
+    }).join("");
+    return `<svg xmlns="http://www.w3.org/2000/svg" class="body-svg" viewBox="-150 0 300 628"
+         stroke-linejoin="round" stroke-linecap="round" role="group" aria-label="${view}">
+      <defs>
+        <linearGradient id="light-${side}" x1="0" x2="0.9" y1="0" y2="1">
+          <stop stop-color="#fff" stop-opacity=".16"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+          <stop offset="1" stop-color="#06392b" stop-opacity=".13"/>
+        </linearGradient>
+        <pattern id="missing-${side}" patternUnits="userSpaceOnUse" width="9" height="9">
+          <rect width="9" height="9" fill="${base}"/>
+          <path d="M0 9L9 0" stroke="${edge}" stroke-width="2"/>
+        </pattern>
+        <radialGradient id="floor-${side}"><stop stop-color="#547d79" stop-opacity=".22"/>
+          <stop offset="1" stop-color="#547d79" stop-opacity="0"/></radialGradient>
+      </defs>
+      <ellipse cx="0" cy="612" rx="104" ry="13" fill="url(#floor-${side})"/>
+      ${paths}</svg>`;
+  }
 
-const FRONT_REGIONS = [
-  ..._pair("traps_front", "m-traps-front", "traps"),
-  ..._pair("chest", "m-chest", "chest"),
-  ..._pair("deltoid_front", "m-deltoid", "shoulders"),
-  ..._pair("biceps", "m-biceps", "biceps"),
-  ..._pair("forearms", "m-forearms", "forearms"),
-  { id: "abs", def: "m-abs", group: "abs" },
-  ..._pair("obliques", "m-obliques", "obliques"),
-  { id: "core", def: "m-core", group: "core" },
-  ..._pair("abductors", "m-abductors", "abductors"),
-  ..._pair("quadriceps", "m-quadriceps", "quadriceps"),
-  ..._pair("adductors", "m-adductors", "adductors"),
-  ..._pair("calves_front", "m-calves-front", "calves"),
-];
+  const icon = path => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" aria-hidden="true">
+    <path d="${path}"/></svg>`;
+  const arrow = icon("M6 9l6 6 6-6");
+  const pulse = icon("M2 12h5l3-9 4 18 3-9h5");
+  const calendar = icon("M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4");
+  const clock = icon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M12 7v5l3 2");
+  function picker(id,label,choices,current) {
+    return `<label class="picker ${id}"><select id="${id}" aria-label="${label}">
+      ${choices.map(([key,name]) => `<option value="${esc(key)}"${current===key?" selected":""}>${esc(name)}</option>`).join("")}
+    </select>${arrow}</label>`;
+  }
+  function details(model) {
+    const {selected,items,grade,key,mode} = model;
+    const item = items.get(selected);
+    if (!item) return "";
+    const {activity:a,progress:pr,index} = item;
+    const p = a?.periods?.[key];
+    const role = Array.isArray(a?.roles) ? a.roles.map(r=>esc(attr(roles,r)||r)).join(" · ") : "";
+    const exercises = Array.isArray(p?.top_exercises) ? p.top_exercises.filter(Boolean) : [];
+    const date = dateLabel(a?.last_trained);
+    const last = num(a?.days_since_last)!=null ? ago(a.days_since_last) : date || "Keine Zeitangabe";
+    const choices = [...items].map(([k,v])=>[k,v.name]).sort((a,b)=>a[1].localeCompare(b[1],"de"));
+    return `<div class="detail">
+      <div class="row"><i class="dot" style="background:${grade.colors[index]||"var(--muted)"}"></i>
+        ${picker("group-select","Muskelgruppe wählen",choices,selected)}
+        <span class="time" title="${esc(date)}">${clock}${esc(last)}</span>
+      </div>
+      ${relative(mode)?`<p class="note">${mode==="strength"?"Krafttrend · "+trendLabel(pr?.trend_pct):"Letztes Training · "+esc(date||last)} · Kennzahlen für ${periodLabel(key)}</p>`:""}
+      <div class="stats" aria-live="polite">
+        <div><b>${fmt(p?.training_days)}</b>Trainingstage</div>
+        <div><b>${fmt(p?.sets)}</b>Sätze</div>
+        <div><b>${fmt(p?.weighted_volume," kg")}</b>Gew. Volumen</div>
+      </div>
+      <details><summary>Übungen &amp; Krafttrend ${arrow}</summary>
+        ${exercises.map(t=>`<div class="line"><strong>${esc(t.name)}</strong>
+          <span>${fmt(t.sets)} ${+t.sets===1?"Satz":"Sätze"} · ${fmt(t.weighted_volume," kg")}</span></div>`).join("")||
+          '<p>Keine Übungsdetails für diesen Zeitraum.</p>'}
+        ${date?`<div class="line">Zuletzt trainiert <strong>${esc(date)}</strong></div>`:""}
+        ${role?`<div class="line">Beteiligung <strong>${role}</strong></div>`:""}
+        <div class="line">Krafttrend der Historie <strong>${trendLabel(pr?.trend_pct)}</strong></div>
+        <p>Das Volumen ist nach Muskelbeteiligung gewichtet.</p>
+      </details>
+    </div>`;
+  }
+  const periodLabel = key => periods[key]===84?"12 Wochen":periods[key]+" Tage";
+  function buildModel(user,mode,key,selected,dark) {
+    const grade = scale(mode,key,dark);
+    const items = new Map();
+    const extra = [];
+    const ids = new Set([...Object.keys(labels),...Object.keys(user.activity),...Object.keys(user.progress)]);
+    for (const id of ids) {
+      const activity = attr(user.activity,id);
+      const progress = attr(user.progress,id);
+      const name = String(activity?.name || progress?.name || attr(labels,id) || id);
+      items.set(id,{activity,progress,name,...reading(mode,key,activity,progress,grade)});
+      if (!Object.hasOwn(labels,id)) extra.push(id);
+    }
+    if (!items.has(selected)) {
+      selected = [...items].find(([,x])=> x.index>0)?.[0] ||
+                 [...items].find(([,x])=> x.activity || x.progress)?.[0] || "chest";
+    }
+    return {user,grade,items,selected,mode,key,dark,extra};
+  }
+  function legend(model) {
+    const {grade,mode,items} = model;
+    const missing = [...items.values()].some(t=>t.index<0);
+    return `<div class="legend" aria-label="Farbskala">
+      ${grade.ticks.map((t,i)=>`<div><i style="background:${grade.colors[i]}"></i>${t}</div>`).join("")}
+      ${missing?'<div><i class="empty"></i>k. A.</div>':""}
+    </div>${mode==="volume"?'<p class="note">Gewichtetes Volumen in kg</p>':""}
+    ${missing?'<p class="note">Schraffierte Flächen haben keine Daten.</p>':""}`;
+  }
+  function view(model) {
+    const {key,mode,items,extra} = model;
+    const inactive = relative(mode);
+    const modes = Object.entries(titles);
+    return `<div class="tools">
+      ${inactive?`<span class="scope">${calendar}${mode==="recency"?"Letzter Eintrag je Muskel":"Trend über die Historie"}</span>`:
+      `<div class="period" role="group" aria-label="Zeitraum">
+        ${Object.keys(periods).map(k=>`<button type="button" aria-pressed="${key===k}" data-period="${k}">${periodLabel(k)}</button>`).join("")}
+      </div>`}
+      ${picker("mode","Darstellung",modes,mode)}
+    </div>
+    <div class="bodies">
+      <figure>${diagram(true,model)}<figcaption>Vorderseite</figcaption></figure>
+      <figure>${diagram(false,model)}<figcaption>Rückseite</figcaption></figure>
+    </div>
+    ${legend(model)}
+    ${details(model)}
+    ${extra.length?`<details class="other"><summary>Weitere Muskelgruppen (${extra.length}) ${arrow}</summary>
+      ${extra.map(id=>`<button type="button" class="line" data-extra="${esc(id)}">${esc(items.get(id).name)}<strong>${esc(items.get(id).label)}</strong></button>`).join("")}</details>`:""}`;
+  }
 
-const BACK_REGIONS = [
-  { id: "traps_back", def: "m-traps-back", group: "traps" },
-  ..._pair("deltoid_post", "m-deltoid", "shoulders"),
-  ..._pair("triceps", "m-biceps", "triceps"),
-  ..._pair("forearms_back", "m-forearms", "forearms"),
-  ..._pair("rhomboids", "m-rhomboids", "rhomboids"),
-  ..._pair("back_mid", "m-back-mid", "back"),
-  ..._pair("latissimus", "m-latissimus", "lats"),
-  { id: "erector_spinae", def: "m-erector", group: "erector_spinae" },
-  ..._pair("glutes", "m-glutes", "glutes"),
-  ..._pair("hamstrings", "m-hamstrings", "hamstrings"),
-  ..._pair("calves", "m-calves", "calves"),
-];
-
-const REGION_TO_GROUP = {};
-for (const region of [...FRONT_REGIONS, ...BACK_REGIONS]) REGION_TO_GROUP[region.id] = region.group;
-const GROUP_TO_REGIONS = {};
-for (const [regionId, groupId] of Object.entries(REGION_TO_GROUP)) {
-  (GROUP_TO_REGIONS[groupId] ||= []).push(regionId);
-}
-
-customElements.define("hagym-muscle-map-card", HAGymMuscleMapCard);
-window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "hagym-muscle-map-card",
-  name: "HAGym Muscle Body Map",
-  description: "Anatomische Muskelaktivitäts-Karte (Vorder-/Rückansicht)",
-});
+  class HAGymMuscleMapCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({mode:"open"});
+      this._mode="frequency";
+      this._period="last_28_days";
+      this._config={};
+      this._focusUserIdProp=null;
+      this._focusUserId=null;
+      this._selected=null;
+      this._embedded=false;
+      try { this._focusUserId=window.localStorage.getItem("hagym-muscle-map-focus"); } catch {}
+      const root=this.shadowRoot;
+      root.addEventListener("change",e=>{
+        const el=e.target;
+        if(el.id==="mode") this._mode=el.value;
+        else if(el.id==="group-select") this._selected=el.value;
+        else if(el.id==="profile") return this._selectUser(el.value);
+        else return;
+        this._render();
+      });
+      root.addEventListener("click",e=>{
+        const el=e.target.closest("[data-group],[data-period],[data-extra]");
+        if(!el) return;
+        if(el.dataset.period) this._period=el.dataset.period;
+        else this._selected=el.dataset.group||el.dataset.extra;
+        this._render();
+      });
+      root.addEventListener("keydown",e=>{
+        if(e.target.matches(".region") && (e.key==="Enter"||e.key===" ")) {
+          e.preventDefault();
+          this._selected=e.target.dataset.group;
+          this._render();
+        }
+      });
+    }
+    set focusUserId(value) {this._focusUserIdProp=value?String(value):null;this._render();}
+    get focusUserId() {return this._focusUserIdProp;}
+    set embedded(value) {this._embedded=!!value;this._render();}
+    get embedded() {return this._embedded;}
+    setConfig(config) {this._config=config||{};this._render();}
+    getCardSize() {return 14;}
+    set hass(value) {this._hass=value;this._render();}
+    get hass() {return this._hass;}
+    _selectUser(id) {
+      this._focusUserId=id;
+      try {window.localStorage.setItem("hagym-muscle-map-focus",id);} catch {}
+      this._render();
+      if(this._hass.callService) Promise.resolve(this._hass.callService("ha_fitness","select_user",{user_id:id}))
+        .catch(err=>console.warn("HAGym · Benutzerwechsel fehlgeschlagen",err));
+    }
+    _render() {
+      if(!this._hass) return;
+      const users=new Map(),progress=new Map(),sources=[];
+      for(const [entityId,state] of Object.entries(this._hass.states||{})) {
+        const a=state?.attributes;
+        if(!a || (a.is_muscle_activity!==true && a.is_muscle_progress!==true)) continue;
+        if(state.state==="unavailable") continue;
+        const id=String(a.user_id||entityId);
+        sources.push(state);
+        if(a.is_muscle_activity===true) users.set(id,{id,name:String(a.user_name||id),activity:a.muscle_activity||{}});
+        if(a.is_muscle_progress===true) progress.set(id,a.muscle_groups||{});
+      }
+      const list=[...users.values()].sort((a,b)=>a.name.localeCompare(b.name,"de"));
+      // A pinned parent context can never fall back to another person's metrics.
+      const user=this._focusUserIdProp ? users.get(this._focusUserIdProp) : users.get(this._focusUserId)||list[0];
+      if(this._lastUser!==user?.id) {this._selected=null;this._lastUser=user?.id;}
+      const dark=this._hass.themes?.darkMode ?? window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ?? false;
+      const embedded=this.embedded||this._config.embedded===true;
+      const signature=JSON.stringify([user?.id,this._selected,this._mode,this._period,dark,embedded,this._focusUserIdProp,this._config.title]);
+      // Home Assistant replaces state objects. Ignore unrelated state updates.
+      if(signature===this._key && sources.length===this._sources.length && sources.every((s,i)=>s===this._sources[i])) return;
+      this._key=signature;
+      this._sources=sources;
+      const root=this.shadowRoot;
+      const active=root.activeElement;
+      const restore=active?.id ? "#"+active.id : active?.dataset.region ? '[data-region="'+active.dataset.region+'"]' :
+        active?.dataset.period ? '[data-period="'+active.dataset.period+'"]' : null;
+      const opened=this._openUser===user?.id && root.querySelector(".detail details")?.open;
+      this._openUser=user?.id;
+      const profile=embedded||!user?"":list.length>1&&!this._focusUserIdProp?
+        picker("profile","Benutzer",list.map(u=>[u.id,u.name]),user.id):`<span class="user">${esc(user.name)}</span>`;
+      const frame=embedded?"section":"ha-card";
+      let body='<p class="notice">Für dieses Profil sind keine Muskelgruppendaten verfügbar.</p>';
+      if(user) {
+        user.progress=progress.get(user.id)||{};
+        if(Object.keys(user.activity).length||Object.keys(user.progress).length) {
+          const model=buildModel(user,this._mode,this._period,this._selected,dark);
+          this._selected=model.selected;
+          body=view(model);
+        }
+      }
+      root.innerHTML=`<style>${css}</style><${frame} class="frame ${dark?"dark":""}">
+        <header><span class="pulse">${pulse}</span><h2>${esc(this._config.title||"Muskelaktivität")}</h2>${profile}</header>
+        ${body}</${frame}>`;
+      const more=root.querySelector(".detail details");
+      if(opened&&more) more.open=true;
+      if(restore) root.querySelector(restore)?.focus({preventScroll:true});
+    }
+  }
+  const css = `
+    :host{display:block;container-type:inline-size}
+    *{box-sizing:border-box}
+    .frame{
+      --surface:var(--ha-card-background,var(--card-background-color,#fff));
+      --fg:var(--primary-text-color,#182f32);--muted:var(--secondary-text-color,#586e74);
+      --line:color-mix(in srgb,var(--fg) 12%,transparent);
+      --soft:color-mix(in srgb,var(--fg) 5%,transparent);
+      --green:#076e51;--mint:#e4f6ed;--panel:#f4f8f7;--outline:#068aaf;
+      display:block;color:var(--fg);font-family:inherit;font-size:14px;line-height:1.4;
+      font-variant-numeric:tabular-nums
+    }
+    .dark{
+      --surface:var(--ha-card-background,var(--card-background-color,#192428));
+      --fg:var(--primary-text-color,#f0f7f6);--muted:var(--secondary-text-color,#afc3c4);
+      --green:#80e1b4;--mint:#21443c;--panel:#202e32;--outline:#5bdaf7;color-scheme:dark
+    }
+    ha-card{padding:22px;background:var(--surface)}
+    section{margin-top:20px;border-top:1px solid var(--line);padding-top:16px}
+    header,.row,.tools,.time,.scope,.line,summary,.legend,.stats,.bodies,.period,.pulse{display:flex;align-items:center}
+    header{gap:11px;flex-wrap:wrap}
+    h2{font-size:21px;letter-spacing:-.55px;line-height:1.25;margin:0;font-weight:700;overflow-wrap:anywhere}
+    section h2{font-size:17px}
+    .pulse{background:var(--mint);color:var(--green);border-radius:11px;justify-content:center;width:34px;height:34px}
+    .user,.profile{margin-left:auto;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-weight:550;font-size:13px}
+    .picker{display:inline-flex;align-items:center;position:relative;min-width:0}
+    .picker svg{position:absolute;right:9px;pointer-events:none;width:15px;height:15px}
+    select,button{font:inherit;color:inherit;background:transparent;cursor:pointer;border:none;touch-action:manipulation}
+    select{appearance:none;-webkit-appearance:none;padding:0 30px 0 11px;text-overflow:ellipsis;width:100%;height:38px;border-radius:10px;font-weight:600}
+    option{background:var(--surface);color:var(--fg)}
+    .tools{gap:12px;justify-content:space-between;margin:18px 0 16px}
+    .mode{border:1px solid var(--line);font-size:13px;border-radius:11px;width:36%;min-width:190px}
+    .period{flex:1;background:var(--soft);border-radius:11px;padding:3px;gap:2px}
+    .period button{flex:1 0 auto;padding:0 6px;border-radius:8px;color:var(--muted);height:34px;white-space:nowrap;font-size:13px;font-weight:550}
+    .period button[aria-pressed=true]{color:white;background:#087957;font-weight:650;box-shadow:0 1px 3px #00332526}
+    .period button[aria-pressed=false]:hover,.other button:hover{background:var(--line)}
+    .scope,.time{gap:6px;color:var(--muted);font-size:13px}
+    .scope svg,.time svg{height:16px;width:16px;flex:none}
+    .bodies{gap:4%;justify-content:center;padding:8px 0 0}
+    figure{margin:0;width:46%;max-width:202px;text-align:center}
+    .body-svg{width:100%;display:block;overflow:visible}
+    figcaption{font-size:13px;color:var(--muted);font-weight:550;margin-top:3px}
+    .region{cursor:pointer;outline:none}
+    .region:focus-visible .muscle,.region:hover .muscle{stroke:var(--outline);stroke-width:3.8}
+    button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--outline);outline-offset:1px}
+    .legend{gap:4px;margin:18px auto 0;max-width:438px}
+    .legend div{flex:1;text-align:center;font-size:12px;color:var(--muted)}
+    .legend i{display:block;height:7px;border-radius:4px;margin-bottom:6px}
+    .empty{background:repeating-linear-gradient(135deg,var(--line) 0 4px,var(--muted) 4px 5px)}
+    .note,.notice{font-size:12px;color:var(--muted);margin:7px 0 2px;text-align:center}
+    .notice{font-size:14px;padding:28px 8px}
+    .detail{background:var(--panel);padding:11px 18px 0;margin-top:18px;border-radius:16px}
+    .dot{width:11px;height:11px;border-radius:50%;flex:none}
+    .group-select{flex:1;margin-right:10px;max-width:64%}
+    .group-select select{font-size:17px;letter-spacing:-.25px;font-weight:700;padding-left:9px}
+    .time{margin-left:auto;white-space:nowrap}
+    .stats{margin:10px 0 16px}
+    .stats div{min-width:0;flex:1;color:var(--muted);text-align:center;font-size:12px}
+    .stats div+div{border-left:1px solid var(--line)}
+    b{display:block;font-size:23px;line-height:1.25;color:var(--fg);font-weight:650;letter-spacing:-.55px;margin-bottom:3px;overflow-wrap:anywhere}
+    details{border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+    details[open]{padding-bottom:10px}
+    .line,summary{justify-content:space-between;gap:6px}
+    summary{list-style:none;cursor:pointer;min-height:44px;color:var(--green);font-weight:600}
+    summary::-webkit-details-marker{display:none}
+    summary svg{width:16px}
+    [open]>summary svg{transform:rotate(180deg)}
+    .line{padding:5px 0;flex-wrap:wrap;overflow-wrap:anywhere;width:100%}
+    strong{color:var(--fg)}
+    .other{margin-top:16px}
+    @container(max-width:540px){
+      ha-card{padding:15px}
+      .tools{flex-wrap:wrap;gap:7px;margin:13px 0}
+      .period,.mode,.scope{width:100%;flex-basis:100%}
+      .scope{justify-content:center;min-height:28px}
+      .mode{min-width:0}
+      .mode select{text-align:center;text-align-last:center;padding-left:25px}
+      .legend{gap:3px;margin-top:13px}
+      .legend div,.stats div{font-size:11px}
+      .detail{padding:8px 11px 0;margin-top:14px}
+      b{font-size:clamp(16px,5.3cqw,22px)}
+      .stats div:last-child{flex:1.2}
+      .time{font-size:12px}
+      .bodies{padding-top:0}
+      header{gap:8px}
+      h2{font-size:18px}
+      .user,.profile{max-width:35%;font-size:12px}
+    }
+    @container(max-width:360px){
+      ha-card{padding:10px}
+      .period button{font-size:12px;padding:0 3px}
+      .group-select select{font-size:14px}
+      .group-select{margin-right:2px}
+      .time svg{display:none}
+      .legend div{font-size:10px}
+      .stats div{font-size:10.5px}
+      .user,.profile{max-width:100%}
+    }
+  `;
+  customElements.define(TAG,HAGymMuscleMapCard);
+  window.customCards=window.customCards||[];
+  if (!window.customCards.some(card=>card.type===TAG)) window.customCards.push({
+    type:TAG,name:"HAGym Muscle Body Map",description:"Muskelaktivität im Zeitverlauf"
+  });
+})();
