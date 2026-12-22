@@ -128,7 +128,7 @@ def build_user_muscle_progress(
         if not ex_id or ex_id not in muscle_map:
             continue
         dt = _parse_dt(row.get("created_at"))
-        e1rm = estimate_1rm(row.get("weight"), row.get("reps"))
+        e1rm = estimate_1rm(row.get("weight"), row.get("reps"), rpe=row.get("rpe"))
         agg = per_exercise.setdefault(
             ex_id,
             {

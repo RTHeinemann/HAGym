@@ -38,6 +38,7 @@ from .strength import (
     DATA_QUALITY_L2,
     DATA_QUALITY_L3,
     DATA_QUALITY_L3_MAX_REGULARITY_CV,
+    aggregate_e1rms,
     estimate_1rm,
 )
 
@@ -107,7 +108,7 @@ def _best_e1rm(rows: list[dict[str, Any]]) -> Optional[float]:
     """Best estimated 1RM over rows (Epley; reps<=1 = gemessener 1RM)."""
     best: Optional[float] = None
     for row in rows:
-        est = estimate_1rm(row.get("weight"), row.get("reps"))
+        est = estimate_1rm(row.get("weight"), row.get("reps"), rpe=row.get("rpe"))
         if est is not None and (best is None or est > best):
             best = est
     return best
@@ -256,7 +257,7 @@ def project_strength_goal(
     # --- Trend über Tages-Bestwerte (Least Squares) ------------------------------
     by_day: dict[str, list[float]] = {}
     for dt, row in strength_rows:
-        est = estimate_1rm(row.get("weight"), row.get("reps"))
+        est = estimate_1rm(row.get("weight"), row.get("reps"), rpe=row.get("rpe"))
         if est is None:
             continue
         by_day.setdefault(_day_key(dt), []).append(est)
@@ -293,7 +294,7 @@ def project_strength_goal(
         if day_dt is None:
             continue
         t_days = (day_dt.timestamp() - t0) / 86400.0
-        points.append((t_days, max(by_day[day_key])))
+        points.append((t_days, aggregate_e1rms(by_day[day_key], top_n=3)))
     slope_per_day = _least_squares_slope(points)
     if slope_per_day is None:
         base["status"] = STATUS_DATA_THIN

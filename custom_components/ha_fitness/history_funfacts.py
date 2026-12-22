@@ -103,7 +103,7 @@ def _exercise_stats(
         first_rows = by_day.get(first_day) or []
         values = [
             v
-            for v in (estimate_1rm(r.get("weight"), r.get("reps")) for r in first_rows)
+            for v in (estimate_1rm(r.get("weight"), r.get("reps"), rpe=r.get("rpe")) for r in first_rows)
             if v is not None
         ]
         if values:
@@ -115,7 +115,7 @@ def _exercise_stats(
         last_rows = by_day.get(last_day) or []
         values = [
             v
-            for v in (estimate_1rm(r.get("weight"), r.get("reps")) for r in last_rows)
+            for v in (estimate_1rm(r.get("weight"), r.get("reps"), rpe=r.get("rpe")) for r in last_rows)
             if v is not None
         ]
         if values:
@@ -133,7 +133,7 @@ def _exercise_stats(
 
     pb_e1rm: Optional[float] = None
     if pb is not None:
-        pb_e1rm = estimate_1rm(pb["weight"], pb["reps"])
+        pb_e1rm = estimate_1rm(pb["weight"], pb["reps"], rpe=pb.get("rpe"))
 
     # --- Funfact-Strings (deutsch, ehrlich) ------------------------------
     funfacts: list[str] = []

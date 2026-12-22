@@ -119,10 +119,70 @@ def normalize_rpe(value: object) -> Optional[float]:
     return round(v * 2) / 2.0
 
 
+def rpe_to_rir(rpe: object) -> Optional[int]:
+    """Convert RPE (1-10, 0.5 steps) to reps-in-reserve (RIR).
+
+    RPE 10 = failure -> 0 RIR; RPE 9 -> 1; ... RPE 1 -> 9. Returns None
+    for invalid input (lenient, like normalize_rpe)."""
+    normalized = normalize_rpe(rpe)
+    if normalized is None:
+        return None
+    return max(0, min(9, int(round(10.0 - normalized))))
+
+
+def aggregate_e1rms(values: object, top_n: int = 3) -> Optional[float]:
+    """Robust day-level e1RM: median of the top ``top_n`` estimates.
+
+    A single outlier set (typo, unusual technique day) should not define
+    a whole day. With fewer than top_n values, the median of all is used.
+    Returns None for empty/invalid input.
+    """
+    try:
+        vals = sorted(
+            (float(v) for v in values  # type: ignore[arg-type]
+             if isinstance(v, (int, float)) and math.isfinite(float(v)) and float(v) > 0),
+            reverse=True,
+        )
+    except TypeError:
+        return None
+    if not vals:
+        return None
+    top = vals[: max(1, int(top_n))]
+    n = len(top)
+    mid = n // 2
+    if n % 2 == 1:
+        return round(top[mid], 2)
+    return round((top[mid - 1] + top[mid]) / 2.0, 2)
+
+
+def formula_spread(
+    weight: Optional[float],
+    reps: Optional[int],
+    rpe: object = None,
+) -> Optional[dict[str, float]]:
+    """Spread between Epley and Brzycki estimates (RPE-corrected if given).
+
+    Returns {"min": ..., "max": ..., "spread_pct": ...} or None when not
+    estimable. Used as a cheap confidence signal: a small spread means the
+    estimate is formula-robust; a large one (usually high reps) means it is not.
+    """
+    epley = estimate_1rm(weight, reps, formula="epley", rpe=rpe)
+    brzycki = estimate_1rm(weight, reps, formula="brzycki", rpe=rpe)
+    if epley is None or brzycki is None:
+        return None
+    lo, hi = min(epley, brzycki), max(epley, brzycki)
+    return {
+        "min": round(lo, 2),
+        "max": round(hi, 2),
+        "spread_pct": round((hi - lo) / lo * 100.0, 1) if lo > 0 else 0.0,
+    }
+
+
 def estimate_1rm(
     weight: Optional[float],
     reps: Optional[int],
     formula: str = DEFAULT_E1RM_FORMULA,
+    rpe: object = None,
 ) -> Optional[float]:
     """Return the estimated 1RM for a set, or None if it cannot be estimated.
 
@@ -130,6 +190,10 @@ def estimate_1rm(
     measured 1RM, so the weight is returned verbatim — no formula, no
     Epley overshoot. Returns None for non-positive weight, missing/zero reps,
     or unparseable input.
+
+    H1 (22.12.): ``rpe`` (1-10) corrects for early termination: the formula
+    is applied to ``reps + RIR`` where RIR = 10 - RPE. Missing or invalid
+    RPE falls back to the plain reps-based estimate.
     """
     if weight is None or reps is None:
         return None
@@ -143,6 +207,12 @@ def estimate_1rm(
     if r <= 1:
         # Measured 1RM — a single-rep set defines the maximum.
         return w
+    # H1: RPE correction — a set stopped early (RPE < 10) implicitly held
+    # ``rir`` more reps in reserve; estimate the 1RM from the effective
+    # rep count reps + RIR. RPE 10 / missing RPE = current behaviour.
+    rir = rpe_to_rir(rpe)
+    if rir:
+        r = r + rir
     fn = E1RM_FORMULAS.get(formula, _epley)
     try:
         val = fn(w, r)

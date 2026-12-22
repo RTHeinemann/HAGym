@@ -4909,12 +4909,12 @@ class HAFitnessStore:
                 # e1RM axis (strength only): best estimated 1RM over all sets
                 # of this scope. Formula lives in strength.py (single source).
                 e1rm_rows = conn.execute(
-                    f"SELECT weight, reps FROM set_logs WHERE {filter_sql}",
+                    f"SELECT weight, reps, rpe FROM set_logs WHERE {filter_sql}",
                     params,
                 ).fetchall()
                 best_e1rm: float | None = None
                 for e1rm_row in e1rm_rows:
-                    est = estimate_1rm(e1rm_row["weight"], e1rm_row["reps"])
+                    est = estimate_1rm(e1rm_row["weight"], e1rm_row["reps"], rpe=e1rm_row["rpe"])
                     if est is not None and (best_e1rm is None or est > best_e1rm):
                         best_e1rm = est
                 payload["estimated_1rm"] = best_e1rm

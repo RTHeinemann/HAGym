@@ -109,7 +109,7 @@ def _best_e1rm(rows: list[dict[str, Any]]) -> Optional[float]:
     reps<=1 = gemessener 1RM). None when no row yields an estimate."""
     best: Optional[float] = None
     for row in rows:
-        est = estimate_1rm(row.get("weight"), row.get("reps"))
+        est = estimate_1rm(row.get("weight"), row.get("reps"), rpe=row.get("rpe"))
         if est is not None and (best is None or est > best):
             best = est
     return best
