@@ -2848,6 +2848,20 @@ class HAFitnessCoordinator:
             self._notify_listeners()
         return removed
 
+    async def async_replace_muscle_mappings(
+        self, exercise_id: str, mappings: list[dict[str, Any]]
+    ) -> None:
+        """Replace all muscle-group mappings for one exercise verbatim.
+
+        Importer path: unlike assign-only imports this also removes stale
+        mappings that are no longer present in the source definition.
+        """
+        await self._store.async_replace_muscle_mappings(exercise_id, mappings)
+        rows = await self._store.async_get_muscle_groups_for_exercise(exercise_id)
+        self._exercise_muscle_group_map_by_exercise[exercise_id] = list(rows)
+        await self.async_refresh_statistics(notify=False)
+        self._notify_listeners()
+
     async def async_replace_muscle_groups_for_exercise(
         self,
         exercise_id: str,

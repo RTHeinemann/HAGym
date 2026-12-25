@@ -60,6 +60,7 @@ from .const import (
     ATTR_USER_ID,
     ATTR_WEIGHT,
     ATTR_WEIGHT_FACTOR,
+    ATTR_MAPPINGS,
     ATTR_BODY_REGION,
     ATTR_ICON,
     ATTR_CREATED_AT,
@@ -79,6 +80,7 @@ from .const import (
     SERVICE_ADD_SET_TO_WORKOUT,
     SERVICE_ADD_MUSCLE_GROUP,
     SERVICE_ASSIGN_MUSCLE_GROUP_TO_EXERCISE,
+    SERVICE_REPLACE_MUSCLE_MAPPINGS_FOR_EXERCISE,
     SERVICE_CREATE_WORKOUT,
     SERVICE_DELETE_SET,
     SERVICE_LIST_RECENT_SETS,
@@ -961,6 +963,25 @@ def _register_services(hass: HomeAssistant) -> None:
                 weight_factor=weight_factor,
             )
 
+    async def handle_replace_muscle_mappings_for_exercise(call: ServiceCall) -> None:
+        exercise_id: str = call.data[ATTR_EXERCISE_ID].strip().lower()
+        if not exercise_id:
+            raise HomeAssistantError("exercise_id must not be empty.")
+        mappings: list[dict[str, Any]] = []
+        for raw in call.data.get(ATTR_MAPPINGS) or []:
+            mg_id = str(raw.get(ATTR_MUSCLE_GROUP_ID, "") or "").strip().lower()
+            if not mg_id:
+                continue
+            mappings.append(
+                {
+                    ATTR_MUSCLE_GROUP_ID: mg_id,
+                    ATTR_ROLE: str(raw.get(ATTR_ROLE, "primary")).strip().lower(),
+                    ATTR_WEIGHT_FACTOR: float(raw.get(ATTR_WEIGHT_FACTOR, 1.0)),
+                }
+            )
+        for coordinator in _all_coordinators():
+            await coordinator.async_replace_muscle_mappings(exercise_id, mappings)
+
     async def handle_refresh_muscle_groups(call: ServiceCall) -> None:
         for coordinator in _all_coordinators():
             await coordinator.async_refresh_muscle_groups(notify=False)
@@ -1458,6 +1479,23 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Required(ATTR_MUSCLE_GROUP_ID): cv.string,
                 vol.Optional(ATTR_ROLE): cv.string,
                 vol.Optional(ATTR_WEIGHT_FACTOR): vol.Coerce(float),
+            }
+        ),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_REPLACE_MUSCLE_MAPPINGS_FOR_EXERCISE,
+        handle_replace_muscle_mappings_for_exercise,
+        schema=vol.Schema(
+            {
+                vol.Required(ATTR_EXERCISE_ID): cv.string,
+                vol.Required(ATTR_MAPPINGS): [
+                    {
+                        vol.Required(ATTR_MUSCLE_GROUP_ID): cv.string,
+                        vol.Optional(ATTR_ROLE): cv.string,
+                        vol.Optional(ATTR_WEIGHT_FACTOR): vol.Coerce(float),
+                    }
+                ],
             }
         ),
     )

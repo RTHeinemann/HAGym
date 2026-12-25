@@ -830,6 +830,19 @@ class HAFitnessStore:
             self._remove_muscle_group_from_exercise, exercise_id, muscle_group_id
         )
 
+    async def async_replace_muscle_mappings(
+        self, exercise_id: str, mappings: list[dict[str, Any]]
+    ) -> None:
+        """Replace all muscle-group mappings for one exercise verbatim.
+
+        Unlike _replace_muscle_groups_with_weights there is no sum==1.0
+        normalization: weight factors are stored as given (like assign).
+        Empty mappings clear all mappings for the exercise.
+        """
+        await self._hass.async_add_executor_job(
+            self._replace_muscle_mappings, exercise_id, mappings
+        )
+
     async def async_replace_muscle_groups_for_exercise(
         self,
         exercise_id: str,
@@ -3055,6 +3068,41 @@ class HAFitnessStore:
             )
             conn.commit()
             return int(cursor.rowcount) > 0
+
+    def _replace_muscle_mappings(
+        self, exercise_id: str, mappings: list[dict[str, Any]]
+    ) -> None:
+        """Delete all mappings for exercise_id and insert `mappings` verbatim.
+
+        Each mapping dict: muscle_group_id (required), role (default primary),
+        weight_factor (default: role default via _resolve_weight_factor).
+        Duplicate muscle_group_ids: last entry wins.
+        """
+        dedup: dict[str, tuple[str, float]] = {}
+        for mapping in mappings or []:
+            mg_id = str(mapping.get("muscle_group_id", "") or "").strip()
+            if not mg_id:
+                continue
+            role = _normalize_muscle_role(str(mapping.get("role") or MUSCLE_ROLE_PRIMARY))
+            factor = _resolve_weight_factor(role, float(mapping.get("weight_factor") or 0))
+            dedup[mg_id] = (role, factor)
+        now = _isoformat(datetime.now(timezone.utc))
+        with self._connect() as conn:
+            conn.execute(
+                "DELETE FROM exercise_muscle_groups WHERE exercise_id = ?",
+                (exercise_id,),
+            )
+            for mg_id, (role, factor) in dedup.items():
+                conn.execute(
+                    """
+                    INSERT INTO exercise_muscle_groups(
+                        exercise_id, muscle_group_id, role, weight_factor, created_at, updated_at
+                    )
+                    VALUES(?, ?, ?, ?, ?, ?)
+                    """,
+                    (exercise_id, mg_id, role, factor, now, now),
+                )
+            conn.commit()
 
     def _replace_muscle_groups_for_exercise(
         self,

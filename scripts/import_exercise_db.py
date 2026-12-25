@@ -277,20 +277,27 @@ def main() -> int:
             fail_count += 1
             continue
 
-        # Muskel-Mappings
-        map_fail = 0
-        for m in ex.get("muscles", []) or []:
-            m_ok, m_err = client.call_service("ha_fitness", "assign_muscle_group_to_exercise", {
-                "exercise_id": ex_id,
-                "muscle_group_id": str(m.get("group")),
-                "role": str(m.get("role", "primary")),
-                "weight_factor": float(m.get("weight_factor", 1.0)),
-            })
+        # Muskel-Mappings: REPLACE (nicht nur assign) — sonst bleiben
+        # veraltete Zuordnungen in der DB stehen, wenn die YAML sie entfernt.
+        # Nur wenn die YAML `muscles` definiert; ohne Definition bleiben
+        # ggf. handgepflegte Mappings unangetastet.
+        muscles = ex.get("muscles") or []
+        status = "ok"
+        if muscles:
+            m_ok, m_err = client.call_service(
+                "ha_fitness", "replace_muscle_mappings_for_exercise", {
+                    "exercise_id": ex_id,
+                    "mappings": [
+                        {
+                            "muscle_group_id": str(m.get("group")),
+                            "role": str(m.get("role", "primary")),
+                            "weight_factor": float(m.get("weight_factor", 1.0)),
+                        }
+                        for m in muscles
+                    ],
+                })
             if not m_ok:
-                log(f"  ! {ex_id}: muscle mapping {m.get('group')} fehlgeschlagen — {m_err}")
-                map_fail += 1
-        n_maps = len(ex.get("muscles", []) or [])
-        status = "ok" if map_fail == 0 else f"{map_fail}/{n_maps} Mappings fehl"
+                status = f"mappings fehlgeschlagen — {m_err}"
         log(f"  ✓ {ex_id}: importiert ({status})")
         ok_count += 1
 

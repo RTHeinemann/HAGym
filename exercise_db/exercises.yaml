@@ -47,8 +47,8 @@
 # ============================================================================
 
 meta:
-  db_version: 5
-  updated: "2026-12-19"
+  db_version: 6
+  updated: "2026-12-25"
   maintainer: "Jarvis"
   sources:
     - key: holdstrong-schultern
@@ -193,10 +193,9 @@ exercises:
     muscles:
       - {group: shoulders, role: primary,   weight_factor: 1.0}
       - {group: triceps,   role: secondary, weight_factor: 0.5}
-      - {group: chest,     role: stabilizer, weight_factor: 0.2}
     sort_order: 40
     source: holdstrong-schultern
-    notes: "Füße stabil, Griff etwas breiter als schulterbreit; kontrolliert auf Schulterhöhe absenken. Equipment-Wahl je nach verfügbarer Ausrüstung (Langhantel/Kurzhantel/Kettlebell)."
+    notes: "Füße stabil, Griff etwas breiter als schulterbreit; kontrolliert auf Schulterhöhe absenken. Equipment-Wahl je nach verfügbarer Ausrüstung (Langhantel/Kurzhantel/Kettlebell). Buch-Abgleich 25.12.2026 (Current/DK S. 124): vorderer + mittlerer Deltamuskel + Trizeps; Core stabilisiert — chest:stabilizer entfernt." 
 
   # 2) [KONSOLIDIERT → shoulder_press] Kurzhantel-Schulterdrücken
   #    war eigene Variante (18.12.), seit M:N-Modell ausgeblendet. ID bleibt
@@ -236,11 +235,10 @@ exercises:
     muscle_group: shoulders
     equipment_ids: [dumbbell_area]
     muscles:
-      - {group: shoulders, role: primary,   weight_factor: 1.0}
-      - {group: chest,     role: secondary, weight_factor: 0.35}
+      - {group: shoulders, role: primary, weight_factor: 1.0}
     sort_order: 110
     source: holdstrong-schultern
-    notes: "Hüftbreiter Stand; Hanteln vor den Oberschenkeln bis Schulterhöhe heben."
+    notes: "Hüftbreiter Stand; Hanteln vor den Oberschenkeln bis Schulterhöhe heben. Buch-Abgleich 25.12.2026 (Current/DK S. 132): nur vorderer Deltamuskel; mittlerer Deltamuskel stabilisiert (gleiche Gruppe shoulders) — chest:secondary entfernt." 
 
   # 5) Arnold Press (ganze Schulter + Rotationsreiz)
   - id: arnold_press
@@ -475,10 +473,12 @@ exercises:
     muscle_group: chest
     equipment_ids: [dumbbell_area]
     muscles:
-      - {group: chest, role: primary, weight_factor: 1.0}
+      - {group: chest,     role: primary,   weight_factor: 1.0}
+      - {group: shoulders, role: secondary, weight_factor: 0.35}
+      - {group: rhomboids, role: secondary, weight_factor: 0.3}
     sort_order: 100
     source: live-sync
-    notes: "Nur LIVE (26.05.). Mapping s. Abschnitts-Kommentar."
+    notes: "Nur LIVE (26.05.). Mapping s. Abschnitts-Kommentar. Buch-Abgleich 25.12.2026 (Current/DK S. 104): Schultern + oberer Rücken sekundär." 
 
   # 19) Beinbeugen (LIVE seit 21.07.; Equipment leg_curl_machine neu auf DEV/Repo)
   - id: leg_curls
@@ -753,10 +753,12 @@ exercises:
     muscle_group: chest
     equipment_ids: [dumbbell_area]
     muscles:
-      - {group: chest, role: primary, weight_factor: 1.0}
+      - {group: chest,     role: primary,   weight_factor: 1.0}
+      - {group: shoulders, role: secondary, weight_factor: 0.35}
+      - {group: rhomboids, role: secondary, weight_factor: 0.3}
     sort_order: 410
     source: holdstrong-brust
-    notes: "Isolation in Dehnung+Kontraktion; Arme weit öffnen, ohne Schwung zusammenführen."
+    notes: "Isolation in Dehnung+Kontraktion; Arme weit öffnen, ohne Schwung zusammenführen. Buch-Abgleich 25.12.2026 (Current/DK S. 106): Schultern + oberer Rücken sekundär." 
 
   # 36) Kabelzug Crossover (Artikels: Brustmitte, maximale Spannung)
   - id: cable_crossover
@@ -766,10 +768,29 @@ exercises:
     muscle_group: chest
     equipment_ids: [cable_tower]
     muscles:
-      - {group: chest, role: primary, weight_factor: 1.0}
+      - {group: chest,     role: primary,   weight_factor: 1.0}
+      - {group: shoulders, role: secondary, weight_factor: 0.35}
+      - {group: rhomboids, role: secondary, weight_factor: 0.3}
     sort_order: 420
     source: holdstrong-brust
-    notes: "Zwischen zwei Kabelzug-Stationen; Griffe vor der Brust kreuzen. Gleiches Bewegungsmuster wie butterfly (Pec-Deck) — Konsolidierung? (offene Frage)"
+    notes: "Zwischen zwei Kabelzug-Stationen; Griffe vor der Brust kreuzen. Gleiches Bewegungsmuster wie butterfly (Pec-Deck) — Konsolidierung? (offene Frage) Buch-Abgleich 25.12.2026 (Current/DK S. 103, Schulterhöhe): Schultern + oberer Rücken sekundär." 
+
+  # 36b) Flys von oben am Kabelzug (Current/DK S. 100–103): Kabelzug HOCH eingestellt
+  #      (untere Brust); Sägemuskel = Proxy obliques (keine eigene Gruppe in HAGym)
+  - id: high_cable_fly
+    name_de: "Flys von oben am Kabelzug"
+    name_en: "High Cable Fly"
+    metric_type: strength
+    muscle_group: chest
+    equipment_ids: [cable_tower]
+    muscles:
+      - {group: chest,     role: primary,    weight_factor: 1.0}
+      - {group: shoulders, role: secondary,  weight_factor: 0.35}
+      - {group: rhomboids, role: secondary,  weight_factor: 0.3}
+      - {group: obliques,  role: stabilizer, weight_factor: 0.3}
+    sort_order: 425
+    source: current-dk-2021
+    notes: "Kabelzug hoch; Schrittstellung, stärkeres Bein vorn; Ellbogen leicht gebeugt; 1 s halten. Buch-Abgleich 25.12.2026 (Current/DK S. 100): Brust primär (inkl. Pectoralis minor), Schultern + oberer Rücken sekundär, Sägemuskel stabilisierend (Proxy obliques)."
 
   # 37) Pulllover mit Kurzhantel (Artikels: dehnt Pectoralis Major + Lat)
   - id: dumbbell_pullover

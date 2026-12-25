@@ -588,6 +588,23 @@ assign_muscle_group_to_exercise:
           step: 0.05
           mode: box
 
+replace_muscle_mappings_for_exercise:
+  name: Replace Muscle Mappings For Exercise
+  description: Replaces ALL muscle-group mappings of an exercise with the given list (verbatim, no sum==1.0 normalization). Mappings not in the list are removed. Empty list clears all mappings.
+  fields:
+    exercise_id:
+      name: Exercise ID
+      description: Existing exercise ID.
+      required: true
+      selector:
+        text:
+    mappings:
+      name: Mappings
+      description: List of muscle-group mappings. Each item: muscle_group_id (required), role (primary/secondary/stabilizer, default primary), weight_factor (default 1.0).
+      required: true
+      selector:
+        object:
+
 refresh_muscle_groups:
   name: Refresh Muscle Groups
   description: Refreshes muscle group catalog and derived muscle group statistics.
